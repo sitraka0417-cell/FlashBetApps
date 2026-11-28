@@ -47,4 +47,9 @@ android {
 
 dependencies {
     implementation 'androidx.appcompat:appcompat:1.7.0'
+    // Misoroka ny kotlin-stdlib mifanipaka (jdk7/jdk8 efa ao anatin'ny stdlib vaovao)
+    constraints {
+        implementation('org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.22')
+        implementation('org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.22')
+    }
 }
