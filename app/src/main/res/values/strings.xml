@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">FlashBet</string>
+    <string name="error_title">Tsy afaka mifandray amin\'ny tranonkala</string>
+    <string name="error_msg">Jereo ny connexion internet-nao, dia andramo indray.</string>
+    <string name="retry">Andramo indray</string>
+</resources>

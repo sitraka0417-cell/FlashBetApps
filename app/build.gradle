@@ -1,0 +1,50 @@
+plugins {
+    id 'com.android.application'
+}
+
+// URL no sokafana. Azo ovaina: START_URL=https://... gradle assembleRelease
+def startUrl = System.getenv('START_URL') ?: 'https://m.flashbet.mg/'
+
+android {
+    namespace 'app.flashweb.mobile'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'app.flashweb.mobile'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+        buildConfigField 'String', 'START_URL', "\"${startUrl}\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        release {
+            storeFile file(System.getenv('KEYSTORE_FILE') ?: 'release.keystore')
+            storePassword System.getenv('KEYSTORE_PASSWORD') ?: 'flashweb123'
+            keyAlias System.getenv('KEY_ALIAS') ?: 'flashweb'
+            keyPassword System.getenv('KEY_PASSWORD') ?: 'flashweb123'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+}
