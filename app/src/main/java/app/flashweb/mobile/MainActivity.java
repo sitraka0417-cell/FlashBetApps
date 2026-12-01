@@ -44,6 +44,7 @@ import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.WindowCompat;
@@ -67,6 +68,7 @@ import java.util.Locale;
 public class MainActivity extends AppCompatActivity {
 
     private static final long PENDING_TTL_MS = 120_000L;
+    private static final long WD_TTL_MS = 90_000L;
 
     private WebView webView;
     private SwipeRefreshLayout swipe;
@@ -102,6 +104,12 @@ public class MainActivity extends AppCompatActivity {
     private String pendUser = null;
     private String pendPass = null;
     private long pendTime = 0L;
+
+    // Retrait miandry fanamafisana
+    private String pendWdAmount = null;
+    private int pendWdBase = 0;
+    private int pendWdErrBase = 0;
+    private volatile long pendWdTime = 0L;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -653,6 +661,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void onLoginSuccess(final String u, final String p) {
         final AccountStore.Account a = store.find(u);
+        store.setActiveId(a != null ? a.id : null);
         if (a != null) {
             int n = store.increment(a.id);
             Toast.makeText(this, a.phone + " \u2022 niditra impiro androany: " + n, Toast.LENGTH_SHORT).show();
@@ -672,9 +681,68 @@ public class MainActivity extends AppCompatActivity {
                         na.pass = p;
                         store.upsert(na);
                         store.increment(na.id);
+                        store.setActiveId(na.id);
                         Toast.makeText(this, "Voatahiry ny compte", Toast.LENGTH_SHORT).show();
                     });
         }
+    }
+
+    // ------------------------------------------------------------- Retrait
+
+    private void clearWd() {
+        pendWdAmount = null;
+        pendWdTime = 0L;
+    }
+
+    private void handleWd(int count, int err) {
+        if (pendWdAmount == null) return;
+        if (System.currentTimeMillis() - pendWdTime > WD_TTL_MS) {
+            clearWd();
+            return;
+        }
+        if (err > pendWdErrBase) { // misy erreur vaovao: tsy valide
+            clearWd();
+            return;
+        }
+        if (count > pendWdBase) { // "en cours de traitement" vaovao: valide
+            String s = pendWdAmount;
+            clearWd();
+            try {
+                long amt = Math.round(Double.parseDouble(s));
+                if (amt > 0) recordWithdrawal(amt);
+            } catch (NumberFormatException ignored) {
+            }
+        }
+    }
+
+    private void recordWithdrawal(final long amount) {
+        AccountStore.Account a = store.findById(store.getActiveId());
+        if (a != null) {
+            store.addWithdrawal(a, amount);
+            Toast.makeText(this, "Retrait " + AccountStore.formatAr(amount) + " \u2022 " + a.phone,
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        final List<AccountStore.Account> list = store.list();
+        if (list.isEmpty()) {
+            store.addWithdrawal(null, amount);
+            Toast.makeText(this, "Retrait " + AccountStore.formatAr(amount) + " voatahiry", Toast.LENGTH_LONG).show();
+            return;
+        }
+        String[] items = new String[list.size()];
+        for (int i = 0; i < items.length; i++) items[i] = (i + 1) + ". " + list.get(i).phone;
+        new AlertDialog.Builder(this)
+                .setTitle("Retrait " + AccountStore.formatAr(amount) + " : compte iza?")
+                .setCancelable(false)
+                .setItems(items, (d, which) -> {
+                    AccountStore.Account sel = list.get(which);
+                    store.setActiveId(sel.id);
+                    store.addWithdrawal(sel, amount);
+                    Toast.makeText(this, "Retrait " + AccountStore.formatAr(amount) + " \u2022 " + sel.phone,
+                            Toast.LENGTH_LONG).show();
+                })
+                .setNegativeButton("Tsy fantatra", (d, w) -> store.addWithdrawal(null, amount))
+                .show();
     }
 
     /** Tetezana JS -> Java. Tsy mamerina tenimiafina na oviana na oviana. */
@@ -702,6 +770,30 @@ public class MainActivity extends AppCompatActivity {
         public void formState(final boolean hasPwd) {
             runOnUiThread(() -> {
                 if (isFlashPage()) handleFormState(hasPwd);
+            });
+        }
+
+        @JavascriptInterface
+        public void wdSubmit(final String amount, final int base, final int errBase) {
+            runOnUiThread(() -> {
+                if (!isFlashPage()) return;
+                pendWdAmount = amount;
+                pendWdBase = base;
+                pendWdErrBase = errBase;
+                pendWdTime = System.currentTimeMillis();
+            });
+        }
+
+        @JavascriptInterface
+        public boolean wdPending() {
+            long t = pendWdTime;
+            return t > 0 && System.currentTimeMillis() - t <= WD_TTL_MS;
+        }
+
+        @JavascriptInterface
+        public void wdState(final int count, final int err) {
+            runOnUiThread(() -> {
+                if (isFlashPage()) handleWd(count, err);
             });
         }
 
