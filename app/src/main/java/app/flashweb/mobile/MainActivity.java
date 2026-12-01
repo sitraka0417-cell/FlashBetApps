@@ -1,15 +1,34 @@
 package app.flashweb.mobile;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
+import android.content.ContentValues;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.os.Message;
+import android.provider.MediaStore;
+import android.util.Base64;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
+import android.webkit.GeolocationPermissions;
+import android.webkit.JavascriptInterface;
+import android.webkit.MimeTypeMap;
+import android.webkit.PermissionRequest;
+import android.webkit.URLUtil;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -19,22 +38,41 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.ProgressBar;
+import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
+import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.URISyntaxException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 
 public class MainActivity extends AppCompatActivity {
 
+    private static final long PENDING_TTL_MS = 120_000L;
+
     private WebView webView;
+    private SwipeRefreshLayout swipe;
     private ProgressBar progress;
     private View errorView;
+    private TextView accountsTab;
     private FrameLayout fullscreenContainer;
 
     private View customView;
@@ -42,7 +80,28 @@ public class MainActivity extends AppCompatActivity {
     private ValueCallback<Uri[]> filePathCallback;
     private ActivityResultLauncher<Intent> fileChooserLauncher;
 
+    // Fahazoan-dalana (kamera / micro / toerana)
+    private ActivityResultLauncher<String[]> webPermLauncher;
+    private ActivityResultLauncher<String[]> geoPermLauncher;
+    private PermissionRequest pendingWebRequest;
+    private String[] pendingWebResources;
+    private String geoOrigin;
+    private GeolocationPermissions.Callback geoCallback;
+
+    private ConnectivityManager.NetworkCallback netCallback;
+
     private boolean loadFailed = false;
+
+    // Compte
+    private AccountStore store;
+    private String injectJs = "";
+    private String flashBase = "";
+    private volatile String currentUrl = null;
+    private volatile boolean innerScrolled = false;
+    private boolean accountsDialogShowing = false;
+    private String pendUser = null;
+    private String pendPass = null;
+    private long pendTime = 0L;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -50,9 +109,15 @@ public class MainActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
+        flashBase = baseHost(Uri.parse(BuildConfig.START_URL).getHost());
+        store = new AccountStore(this);
+        injectJs = loadAsset("fb_inject.js");
+
         webView = findViewById(R.id.webView);
+        swipe = findViewById(R.id.swipe);
         progress = findViewById(R.id.progress);
         errorView = findViewById(R.id.errorView);
+        accountsTab = findViewById(R.id.accountsTab);
         fullscreenContainer = findViewById(R.id.fullscreenContainer);
 
         findViewById(R.id.retryButton).setOnClickListener(v -> retry());
@@ -62,14 +127,37 @@ public class MainActivity extends AppCompatActivity {
                     if (filePathCallback == null) return;
                     Uri[] uris = null;
                     if (result.getResultCode() == Activity.RESULT_OK && result.getData() != null) {
-                        uris = android.webkit.WebChromeClient.FileChooserParams
+                        uris = WebChromeClient.FileChooserParams
                                 .parseResult(result.getResultCode(), result.getData());
                     }
                     filePathCallback.onReceiveValue(uris);
                     filePathCallback = null;
                 });
 
+        webPermLauncher = registerForActivityResult(
+                new ActivityResultContracts.RequestMultiplePermissions(), result -> {
+                    if (pendingWebRequest == null) return;
+                    boolean all = !result.containsValue(Boolean.FALSE);
+                    if (all) pendingWebRequest.grant(pendingWebResources);
+                    else pendingWebRequest.deny();
+                    pendingWebRequest = null;
+                    pendingWebResources = null;
+                });
+
+        geoPermLauncher = registerForActivityResult(
+                new ActivityResultContracts.RequestMultiplePermissions(), result -> {
+                    if (geoCallback == null) return;
+                    boolean ok = Boolean.TRUE.equals(result.get(Manifest.permission.ACCESS_FINE_LOCATION))
+                            || Boolean.TRUE.equals(result.get(Manifest.permission.ACCESS_COARSE_LOCATION));
+                    geoCallback.invoke(geoOrigin, ok, false);
+                    geoCallback = null;
+                    geoOrigin = null;
+                });
+
+        setupSwipe();
+        setupTab();
         setupWebView();
+        registerNetworkCallback();
 
         if (savedInstanceState != null) {
             webView.restoreState(savedInstanceState);
@@ -97,7 +185,65 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
+    // ------------------------------------------------------------------ UI
+
+    private void setupSwipe() {
+        swipe.setColorSchemeResources(R.color.accent);
+        swipe.setDistanceToTriggerSync(Math.round(100 * getResources().getDisplayMetrics().density));
+        swipe.setOnChildScrollUpCallback((parent, child) -> webView.getScrollY() > 0 || innerScrolled);
+        swipe.setOnRefreshListener(() -> {
+            if (loadFailed) {
+                retry();
+            } else if (!isOnline()) {
+                Toast.makeText(this, "Mbola tsy misy internet", Toast.LENGTH_SHORT).show();
+                swipe.setRefreshing(false);
+            } else {
+                webView.reload();
+            }
+            swipe.postDelayed(() -> swipe.setRefreshing(false), 12000);
+        });
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private void setupTab() {
+        final int slop = ViewConfiguration.get(this).getScaledTouchSlop();
+        accountsTab.setOnClickListener(v -> showAccounts(false));
+        accountsTab.setOnTouchListener(new View.OnTouchListener() {
+            private float downY;
+            private float startY;
+            private boolean moved;
+
+            @Override
+            public boolean onTouch(View v, MotionEvent e) {
+                switch (e.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        downY = e.getRawY();
+                        startY = v.getY();
+                        moved = false;
+                        return true;
+                    case MotionEvent.ACTION_MOVE: {
+                        float dy = e.getRawY() - downY;
+                        if (Math.abs(dy) > slop) moved = true;
+                        if (moved) {
+                            ViewGroup parent = (ViewGroup) v.getParent();
+                            float max = parent.getHeight() - v.getHeight();
+                            v.setY(Math.max(0f, Math.min(max, startY + dy)));
+                        }
+                        return true;
+                    }
+                    case MotionEvent.ACTION_UP:
+                        if (!moved) v.performClick();
+                        return true;
+                    default:
+                        return false;
+                }
+            }
+        });
+    }
+
+    // ------------------------------------------------------------- WebView
+
+    @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
     private void setupWebView() {
         WebSettings s = webView.getSettings();
         s.setJavaScriptEnabled(true);
@@ -105,13 +251,14 @@ public class MainActivity extends AppCompatActivity {
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         s.setJavaScriptCanOpenWindowsAutomatically(true);
-        s.setSupportMultipleWindows(false);
+        s.setSupportMultipleWindows(true);
         s.setUseWideViewPort(true);
         s.setLoadWithOverviewMode(true);
         s.setSupportZoom(false);
         s.setBuiltInZoomControls(false);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(true);
+        s.setGeolocationEnabled(true);
 
         // Fisorohana mba tsy ho "WebView" ny fiheveran'ny tranonkala (Cloudflare, jeux...)
         String ua = s.getUserAgentString();
@@ -124,6 +271,7 @@ public class MainActivity extends AppCompatActivity {
 
         webView.setBackgroundColor(0xFF000000);
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        webView.addJavascriptInterface(new Bridge(), "FlashBridge");
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -133,17 +281,28 @@ public class MainActivity extends AppCompatActivity {
 
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                currentUrl = url;
                 loadFailed = false;
                 progress.setVisibility(View.VISIBLE);
             }
 
             @Override
+            public void doUpdateVisitedHistory(WebView view, String url, boolean isReload) {
+                currentUrl = url;
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
+                currentUrl = url;
                 progress.setVisibility(View.GONE);
+                swipe.setRefreshing(false);
                 CookieManager.getInstance().flush();
                 if (!loadFailed) {
                     errorView.setVisibility(View.GONE);
                     webView.setVisibility(View.VISIBLE);
+                }
+                if (url != null && isFlashUri(Uri.parse(url)) && !injectJs.isEmpty()) {
+                    view.evaluateJavascript(injectJs, null);
                 }
             }
 
@@ -151,6 +310,7 @@ public class MainActivity extends AppCompatActivity {
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
                 if (request.isForMainFrame()) {
                     loadFailed = true;
+                    swipe.setRefreshing(false);
                     webView.setVisibility(View.INVISIBLE);
                     errorView.setVisibility(View.VISIBLE);
                 }
@@ -176,6 +336,7 @@ public class MainActivity extends AppCompatActivity {
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
                 fullscreenContainer.setVisibility(View.VISIBLE);
                 setSystemBarsHidden(true);
+                setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR);
             }
 
             @Override
@@ -192,18 +353,138 @@ public class MainActivity extends AppCompatActivity {
                 filePathCallback = callback;
                 try {
                     fileChooserLauncher.launch(params.createIntent());
-                } catch (ActivityNotFoundException e) {
+                } catch (Exception e) {
                     filePathCallback = null;
                     return false;
                 }
+                return true;
+            }
+
+            @Override
+            public void onPermissionRequest(final PermissionRequest request) {
+                if (!isFlashUri(request.getOrigin())) {
+                    request.deny();
+                    return;
+                }
+                List<String> grantRes = new ArrayList<>();
+                List<String> need = new ArrayList<>();
+                for (String r : request.getResources()) {
+                    if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) {
+                        grantRes.add(r);
+                        if (!has(Manifest.permission.CAMERA)) need.add(Manifest.permission.CAMERA);
+                    } else if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r)) {
+                        grantRes.add(r);
+                        if (!has(Manifest.permission.RECORD_AUDIO)) need.add(Manifest.permission.RECORD_AUDIO);
+                    } else if (PermissionRequest.RESOURCE_PROTECTED_MEDIA_ID.equals(r)) {
+                        grantRes.add(r);
+                    }
+                }
+                if (grantRes.isEmpty()) {
+                    request.deny();
+                    return;
+                }
+                String[] res = grantRes.toArray(new String[0]);
+                if (need.isEmpty()) {
+                    request.grant(res);
+                    return;
+                }
+                if (pendingWebRequest != null) pendingWebRequest.deny();
+                pendingWebRequest = request;
+                pendingWebResources = res;
+                webPermLauncher.launch(need.toArray(new String[0]));
+            }
+
+            @Override
+            public void onPermissionRequestCanceled(PermissionRequest request) {
+                if (request == pendingWebRequest) {
+                    pendingWebRequest = null;
+                    pendingWebResources = null;
+                }
+            }
+
+            @Override
+            public void onGeolocationPermissionsShowPrompt(String origin,
+                                                            GeolocationPermissions.Callback callback) {
+                if (!isFlashUri(Uri.parse(origin))) {
+                    callback.invoke(origin, false, false);
+                    return;
+                }
+                if (has(Manifest.permission.ACCESS_FINE_LOCATION)
+                        || has(Manifest.permission.ACCESS_COARSE_LOCATION)) {
+                    callback.invoke(origin, true, false);
+                    return;
+                }
+                geoOrigin = origin;
+                geoCallback = callback;
+                geoPermLauncher.launch(new String[]{
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION});
+            }
+
+            @Override
+            public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture,
+                                          Message resultMsg) {
+                final WebView tmp = new WebView(MainActivity.this);
+                tmp.setWebViewClient(new WebViewClient() {
+                    private boolean handled = false;
+
+                    private void route(String url) {
+                        if (handled || url == null || url.equals("about:blank")) return;
+                        handled = true;
+                        openFromPopup(Uri.parse(url));
+                        tmp.post(tmp::destroy);
+                    }
+
+                    @Override
+                    public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                        route(r.getUrl().toString());
+                        return true;
+                    }
+
+                    @Override
+                    public void onPageStarted(WebView v, String url, Bitmap f) {
+                        route(url);
+                    }
+                });
+                WebView.WebViewTransport t = (WebView.WebViewTransport) resultMsg.obj;
+                t.setWebView(tmp);
+                resultMsg.sendToTarget();
                 return true;
             }
         });
 
         webView.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) -> {
             try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-            } catch (ActivityNotFoundException ignored) {
+                if (url.startsWith("blob:")) {
+                    String name = URLUtil.guessFileName(url, contentDisposition, mimeType);
+                    webView.evaluateJavascript("window.__fbBlob && window.__fbBlob("
+                            + JSONObject.quote(url) + "," + JSONObject.quote(name) + ")", null);
+                } else if (url.startsWith("data:")) {
+                    saveDataUrl(url, mimeType, "");
+                } else {
+                    DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
+                    if (mimeType != null) req.setMimeType(mimeType);
+                    String cookie = CookieManager.getInstance().getCookie(url);
+                    if (cookie != null) req.addRequestHeader("Cookie", cookie);
+                    if (userAgent != null) req.addRequestHeader("User-Agent", userAgent);
+                    String fn = URLUtil.guessFileName(url, contentDisposition, mimeType);
+                    req.setTitle(fn);
+                    req.setNotificationVisibility(
+                            DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+                    if (Build.VERSION.SDK_INT >= 29) {
+                        req.setDestinationInExternalPublicDirectory(Environment.DIRECTORY_DOWNLOADS, fn);
+                    } else {
+                        req.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, fn);
+                    }
+                    DownloadManager dm = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+                    dm.enqueue(req);
+                    Toast.makeText(this, "Mikarika: " + fn, Toast.LENGTH_SHORT).show();
+                }
+            } catch (Exception e) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                } catch (Exception ignored) {
+                }
             }
         });
     }
@@ -212,7 +493,7 @@ public class MainActivity extends AppCompatActivity {
     private boolean handleUrl(Uri uri) {
         String scheme = uri.getScheme();
         if (scheme == null) return false;
-        scheme = scheme.toLowerCase();
+        scheme = scheme.toLowerCase(Locale.ROOT);
 
         if (scheme.equals("http") || scheme.equals("https") || scheme.equals("about")
                 || scheme.equals("blob") || scheme.equals("data") || scheme.equals("javascript")) {
@@ -240,7 +521,29 @@ public class MainActivity extends AppCompatActivity {
         return true;
     }
 
+    /** Fikandrana (window.open / target=_blank): flashbet = ato ; hafa = navigateur. */
+    private void openFromPopup(Uri uri) {
+        String scheme = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
+        if (scheme.equals("http") || scheme.equals("https")) {
+            if (isFlashUri(uri)) {
+                webView.loadUrl(uri.toString());
+            } else {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, uri));
+                } catch (ActivityNotFoundException ignored) {
+                }
+            }
+        } else {
+            handleUrl(uri);
+        }
+    }
+
     private void retry() {
+        if (!isOnline()) {
+            Toast.makeText(this, "Mbola tsy misy internet", Toast.LENGTH_SHORT).show();
+            swipe.setRefreshing(false);
+            return;
+        }
         loadFailed = false;
         errorView.setVisibility(View.GONE);
         webView.setVisibility(View.VISIBLE);
@@ -249,6 +552,234 @@ public class MainActivity extends AppCompatActivity {
             webView.loadUrl(BuildConfig.START_URL);
         } else {
             webView.reload();
+        }
+    }
+
+    // ------------------------------------------------------------ Réseau
+
+    private boolean isOnline() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            Network n = cm.getActiveNetwork();
+            if (n == null) return false;
+            NetworkCapabilities c = cm.getNetworkCapabilities(n);
+            return c != null && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    private void registerNetworkCallback() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
+            netCallback = new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(Network network) {
+                    runOnUiThread(() -> {
+                        if (loadFailed) retry();
+                    });
+                }
+            };
+            cm.registerDefaultNetworkCallback(netCallback);
+        } catch (Exception e) {
+            netCallback = null;
+        }
+    }
+
+    // ------------------------------------------------------------- Compte
+
+    private static String baseHost(String host) {
+        if (host == null) return "";
+        String h = host.toLowerCase(Locale.ROOT);
+        String[] p = h.split("\\.");
+        if (p.length <= 2) return h;
+        return p[p.length - 2] + "." + p[p.length - 1];
+    }
+
+    private boolean isFlashUri(Uri u) {
+        return u != null && "https".equalsIgnoreCase(u.getScheme())
+                && !flashBase.isEmpty() && flashBase.equals(baseHost(u.getHost()));
+    }
+
+    private boolean isFlashPage() {
+        String u = currentUrl;
+        return u != null && isFlashUri(Uri.parse(u));
+    }
+
+    private void showAccounts(final boolean popup) {
+        if (accountsDialogShowing || isFinishing()) return;
+        accountsDialogShowing = true;
+        AccountsUi.showList(this, store,
+                popup ? "Safidio ny compte" : "Ireo compte",
+                popup,
+                this::pickAccount,
+                () -> accountsDialogShowing = false);
+    }
+
+    private void pickAccount(final AccountStore.Account a) {
+        if (a == null) return;
+        if (!isFlashPage()) {
+            Toast.makeText(this, "Tsy eo amin'ny pejy login ianao", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String js = "window.__fbFill ? window.__fbFill(" + JSONObject.quote(a.phone) + ","
+                + JSONObject.quote(a.pass) + ") : false";
+        webView.evaluateJavascript(js, value -> {
+            if ("true".equals(value)) {
+                pendUser = a.phone;
+                pendPass = a.pass;
+                pendTime = System.currentTimeMillis();
+                Toast.makeText(this, "Voasoratra: " + a.phone, Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(this, "Tsy hita ny saha fidirana (login) ao amin'ny pejy", Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private void handleFormState(boolean hasPwd) {
+        if (pendUser == null) return;
+        if (System.currentTimeMillis() - pendTime > PENDING_TTL_MS) {
+            pendUser = null;
+            pendPass = null;
+            return;
+        }
+        if (hasPwd) return; // mbola ao amin'ny pejy login (mety diso ny fidirana)
+        String u = pendUser;
+        String p = pendPass;
+        pendUser = null;
+        pendPass = null;
+        onLoginSuccess(u, p);
+    }
+
+    private void onLoginSuccess(final String u, final String p) {
+        final AccountStore.Account a = store.find(u);
+        if (a != null) {
+            int n = store.increment(a.id);
+            Toast.makeText(this, a.phone + " \u2022 niditra impiro androany: " + n, Toast.LENGTH_SHORT).show();
+            if (!a.pass.equals(p)) {
+                AccountsUi.confirm(this, "Mot de passe vaovao",
+                        "Ovaina ve ny mot de passe voatahiry ho an'ny " + a.phone + "?", () -> {
+                            a.pass = p;
+                            store.upsert(a);
+                            Toast.makeText(this, "Voaova ny mot de passe", Toast.LENGTH_SHORT).show();
+                        });
+            }
+        } else {
+            AccountsUi.confirm(this, "Compte vaovao",
+                    "Tahirizina ve ny compte " + u + "?", () -> {
+                        AccountStore.Account na = new AccountStore.Account();
+                        na.phone = u;
+                        na.pass = p;
+                        store.upsert(na);
+                        store.increment(na.id);
+                        Toast.makeText(this, "Voatahiry ny compte", Toast.LENGTH_SHORT).show();
+                    });
+        }
+    }
+
+    /** Tetezana JS -> Java. Tsy mamerina tenimiafina na oviana na oviana. */
+    public final class Bridge {
+        @JavascriptInterface
+        public void loginFormShown() {
+            runOnUiThread(() -> {
+                if (isFlashPage()) showAccounts(true);
+            });
+        }
+
+        @JavascriptInterface
+        public void typed(final String u, final String p) {
+            if (u == null || p == null) return;
+            runOnUiThread(() -> {
+                if (isFlashPage()) {
+                    pendUser = u;
+                    pendPass = p;
+                    pendTime = System.currentTimeMillis();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void formState(final boolean hasPwd) {
+            runOnUiThread(() -> {
+                if (isFlashPage()) handleFormState(hasPwd);
+            });
+        }
+
+        @JavascriptInterface
+        public void innerScrolled(boolean b) {
+            innerScrolled = b;
+        }
+
+        @JavascriptInterface
+        public void saveBlob(String dataUrl, String mime, String name) {
+            if (isFlashPage()) saveDataUrl(dataUrl, mime, name);
+        }
+    }
+
+    // ------------------------------------------------------------ Fisintonana
+
+    private void saveDataUrl(String dataUrl, String mime, String name) {
+        try {
+            int comma = dataUrl.indexOf(',');
+            if (comma < 0) return;
+            String header = dataUrl.substring(0, comma);
+            String data = dataUrl.substring(comma + 1);
+            String type = mime;
+            if ((type == null || type.isEmpty()) && header.startsWith("data:")) {
+                int semi = header.indexOf(';');
+                type = header.substring(5, semi > 0 ? semi : header.length());
+            }
+            if (type == null || type.isEmpty()) type = "application/octet-stream";
+            byte[] bytes = header.contains(";base64")
+                    ? Base64.decode(data, Base64.DEFAULT)
+                    : Uri.decode(data).getBytes("UTF-8");
+
+            String fn = name;
+            if (fn == null || fn.isEmpty()) {
+                String ext = MimeTypeMap.getSingleton().getExtensionFromMimeType(type);
+                fn = "FlashBet_" + System.currentTimeMillis() + (ext != null ? "." + ext : "");
+            }
+
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentValues cv = new ContentValues();
+                cv.put(MediaStore.Downloads.DISPLAY_NAME, fn);
+                cv.put(MediaStore.Downloads.MIME_TYPE, type);
+                cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                Uri out = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                if (out == null) return;
+                try (OutputStream os = getContentResolver().openOutputStream(out)) {
+                    if (os != null) os.write(bytes);
+                }
+            } else {
+                File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+                if (dir == null) return;
+                try (FileOutputStream os = new FileOutputStream(new File(dir, fn))) {
+                    os.write(bytes);
+                }
+            }
+            final String shown = fn;
+            runOnUiThread(() -> Toast.makeText(this, "Voatahiry ao amin'ny Downloads: " + shown,
+                    Toast.LENGTH_LONG).show());
+        } catch (Exception e) {
+            runOnUiThread(() -> Toast.makeText(this, "Tsy afaka nitahiry ny rakitra", Toast.LENGTH_SHORT).show());
+        }
+    }
+
+    // -------------------------------------------------------------- Hafa
+
+    private boolean has(String permission) {
+        return ContextCompat.checkSelfPermission(this, permission) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private String loadAsset(String name) {
+        try (InputStream in = getAssets().open(name);
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            byte[] buf = new byte[4096];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            return out.toString("UTF-8");
+        } catch (IOException e) {
+            return "";
         }
     }
 
@@ -262,6 +793,7 @@ public class MainActivity extends AppCompatActivity {
             customViewCallback = null;
         }
         setSystemBarsHidden(false);
+        setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
     }
 
     private void setSystemBarsHidden(boolean hidden) {
@@ -299,6 +831,14 @@ public class MainActivity extends AppCompatActivity {
         if (filePathCallback != null) {
             filePathCallback.onReceiveValue(null);
             filePathCallback = null;
+        }
+        if (netCallback != null) {
+            try {
+                ((ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE))
+                        .unregisterNetworkCallback(netCallback);
+            } catch (Exception ignored) {
+            }
+            netCallback = null;
         }
         webView.destroy();
         super.onDestroy();

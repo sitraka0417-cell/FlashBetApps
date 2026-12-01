@@ -14,6 +14,14 @@ ho an'ny video/jeux, ary misy pejy "Andramo indray" raha tsy misy internet.
 
 Tag `v1.0` (`git tag v1.0 && git push --tags`) → mamoaka **Release** misy ny APK mivantana.
 
+## Fampiasana vaovao
+- **Pull-to-refresh**: mijorojoro midina amin'ny tampon'ny pejy mba hanavao azy.
+- **Compte maro**: tsindrio ny tab 👤 eo amin'ny sisiny havia (azo alefa miakatra/midina) mba hitantana ny compte
+  (laharana + mot de passe, voatahiry voafetra ao amin'ny finday ihany). Rehefa miseho ny pejy login dia misy popup
+  hisafidianana compte ; voasoratra ho azy ny laharana sy ny mot de passe. Ny compte efa nidirana androany dia misy ✓
+  sy badge manondro ny isan'ny fidirana androany. ✎ = hanova/hamafa compte.
+- Fahazoan-dalana kamera/micro/toerana, fisintonana (DownloadManager), fidirana indray ho azy rehefa miverina ny internet.
+
 ## Fanovana
 - **URL**: `app/build.gradle` (`startUrl`) na ny input `start_url` amin'ny Run workflow.
 - **Anarana app**: `app/src/main/res/values/strings.xml`.

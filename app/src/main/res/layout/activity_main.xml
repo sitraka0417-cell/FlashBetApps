@@ -4,10 +4,16 @@
     android:layout_height="match_parent"
     android:background="@color/black">
 
-    <WebView
-        android:id="@+id/webView"
+    <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+        android:id="@+id/swipe"
         android:layout_width="match_parent"
-        android:layout_height="match_parent" />
+        android:layout_height="match_parent">
+
+        <WebView
+            android:id="@+id/webView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent" />
+    </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
     <ProgressBar
         android:id="@+id/progress"
@@ -17,6 +23,21 @@
         android:max="100"
         android:progressTint="@color/accent"
         android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/accountsTab"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="start|center_vertical"
+        android:alpha="0.8"
+        android:background="@drawable/tab_bg"
+        android:contentDescription="Compte"
+        android:paddingStart="6dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="10dp"
+        android:text="👤"
+        android:textSize="16sp" />
 
     <LinearLayout
         android:id="@+id/errorView"
