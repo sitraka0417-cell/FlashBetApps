@@ -293,6 +293,7 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 currentUrl = url;
+                store.setActiveVerified(false); // miandry fanamarinana vaovao rehefa vita ny pejy
                 loadFailed = false;
                 progress.setVisibility(View.VISIBLE);
             }
@@ -665,6 +666,7 @@ public class MainActivity extends AppCompatActivity {
     private void onLoginSuccess(final String u, final String p) {
         final AccountStore.Account a = store.find(u);
         store.setActiveId(a != null ? a.id : null);
+        store.setActiveVerified(a != null);
         if (a != null) {
             int n = store.increment(a.id);
             Toast.makeText(this, a.phone + " \u2022 niditra impiro androany: " + n, Toast.LENGTH_SHORT).show();
@@ -687,6 +689,7 @@ public class MainActivity extends AppCompatActivity {
                         store.upsert(na);
                         store.increment(na.id);
                         store.setActiveId(na.id);
+                        store.setActiveVerified(true);
                         Toast.makeText(this, "Voatahiry ny compte", Toast.LENGTH_SHORT).show();
                     });
         }
@@ -779,6 +782,7 @@ public class MainActivity extends AppCompatActivity {
             runOnUiThread(() -> {
                 if (isFlashPage()) {
                     store.setActiveId(null); // misy pejy login = tsy miditra intsony
+                    store.setActiveVerified(false);
                     showAccounts(true);
                 }
             });
@@ -799,7 +803,10 @@ public class MainActivity extends AppCompatActivity {
         @JavascriptInterface
         public void formState(final boolean hasPwd) {
             runOnUiThread(() -> {
-                if (isFlashPage()) handleFormState(hasPwd);
+                if (!isFlashPage()) return;
+                // tsy misy pejy login = miditra tokoa ilay compte farany (raha misy)
+                store.setActiveVerified(!hasPwd && store.getActiveId() != null);
+                handleFormState(hasPwd);
             });
         }
 

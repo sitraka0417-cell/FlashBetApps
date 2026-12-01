@@ -274,6 +274,17 @@ final class AccountStore {
 
     // ----------------------------------------------------- Compte miasa (farany niditra)
 
+    private volatile boolean activeVerified = false;
+
+    /** true = efa voamarina tamin'ity fampiasana ity fa miditra tokoa ilay compte. */
+    boolean isActiveVerified() {
+        return activeVerified;
+    }
+
+    void setActiveVerified(boolean v) {
+        activeVerified = v;
+    }
+
     synchronized String getActiveId() {
         return sp.getString(KEY_ACTIVE, null);
     }

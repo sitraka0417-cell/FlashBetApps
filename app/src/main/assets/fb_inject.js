@@ -232,9 +232,9 @@
   }
   setInterval(tick, 700);
   setTimeout(function () {
-    var n = pwdFields().length;
-    if (n === 0 && codeInputVisible()) { saw = true; B.awaitingCode(); return; }
-    B.formState(n > 0);
+    var pw0 = pwdFields();
+    if (pw0.length === 0 && codeInputVisible()) { saw = true; B.awaitingCode(); return; }
+    B.formState(pw0.length > 0 && !isWithdraw(pw0[0]));
   }, 1800);
 
   // ---- Rehefa tsindriana ny fanamafisana: retrait na inscription

@@ -14,6 +14,10 @@ ho an'ny video/jeux, ary misy pejy "Andramo indray" raha tsy misy internet.
 
 Tag `v1.0` (`git tag v1.0 && git push --tags`) → mamoaka **Release** misy ny APK mivantana.
 
+## Lien directe hizarana ny APK
+`https://github.com/sitraka0417-cell/FlashBetApps/releases/latest/download/FlashBet.apk`
+(mivaingana ho azy isaky ny build ; mila public ny repo). Ao anaty app: tab 👤 > "Zarao ny app".
+
 ## Fampiasana vaovao
 - **Pull-to-refresh**: mijorojoro midina amin'ny tampon'ny pejy mba hanavao azy.
 - **Compte maro**: tsindrio ny tab 👤 eo amin'ny sisiny havia (azo alefa miakatra/midina) mba hitantana ny compte

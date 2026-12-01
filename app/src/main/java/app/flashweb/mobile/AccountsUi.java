@@ -2,6 +2,7 @@ package app.flashweb.mobile;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -124,6 +125,16 @@ final class AccountsUi {
         total.setPadding(dp(act, 8), dp(act, 8), dp(act, 8), dp(act, 8));
         box.addView(total);
 
+        // Lien directe hizarana ny app
+        TextView share = new TextView(act);
+        share.setText("\u2197 Zarao ny app (lien directe)");
+        share.setTextColor(CYAN);
+        share.setTextSize(14);
+        share.setTypeface(null, Typeface.BOLD);
+        share.setPadding(dp(act, 8), dp(act, 4), dp(act, 8), dp(act, 10));
+        share.setOnClickListener(x -> shareApp(act));
+        box.addView(share);
+
         final AlertDialog dialog = new AlertDialog.Builder(act)
                 .setTitle(title)
                 .setView(box)
@@ -224,6 +235,18 @@ final class AccountsUi {
         dialog.show();
     }
 
+    private static void shareApp(Activity act) {
+        try {
+            Intent i = new Intent(Intent.ACTION_SEND);
+            i.setType("text/plain");
+            i.putExtra(Intent.EXTRA_SUBJECT, "FlashBet");
+            i.putExtra(Intent.EXTRA_TEXT, "Alaivo ny app FlashBet (APK): " + BuildConfig.SHARE_URL);
+            act.startActivity(Intent.createChooser(i, "Zarao ny app"));
+        } catch (Exception e) {
+            Toast.makeText(act, BuildConfig.SHARE_URL, Toast.LENGTH_LONG).show();
+        }
+    }
+
     /** Menio: ampifamadihana laharana / afindra any amin'ny lisitra hafa. */
     private static void showNumberMenu(final Activity act, final AccountStore store,
                                        final AccountStore.Account a, final Runnable refresh) {
@@ -297,7 +320,7 @@ final class AccountsUi {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(act, 4), dp(act, 9), dp(act, 4), dp(act, 9));
-        final boolean active = a.id.equals(store.getActiveId());
+        final boolean active = a.id.equals(store.getActiveId()) && store.isActiveVerified();
         TypedValue tv = new TypedValue();
         if (act.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tv, true)) {
             row.setBackgroundResource(tv.resourceId);

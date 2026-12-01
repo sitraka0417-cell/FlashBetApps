@@ -54,6 +54,7 @@ jobs:
         env:
           START_URL: ${{ inputs.start_url }}
           VERSION_CODE: ${{ github.run_number }}
+          SHARE_URL: https://github.com/${{ github.repository }}/releases/latest/download/FlashBet.apk
         run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Rename APK
@@ -65,8 +66,12 @@ jobs:
           name: FlashBet-apk
           path: FlashBet.apk
 
-      - name: Publish GitHub Release (tag v* fotsiny)
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Publish GitHub Release (lien directe FlashBet.apk)
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || format('build-{0}', github.run_number) }}
+          name: FlashBet ${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          make_latest: true
           files: FlashBet.apk
