@@ -114,7 +114,7 @@ final class AccountsUi {
         root.setOrientation(LinearLayout.VERTICAL);
         ScrollView scroll = new ScrollView(act);
         scroll.addView(root);
-        int h = Math.round(act.getResources().getDisplayMetrics().heightPixels * 0.42f);
+        int h = Math.round(act.getResources().getDisplayMetrics().heightPixels * 0.5f);
         box.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h));
 
         // Totale retrait androany (compte rehetra, anisan'ny efa voafafa)
@@ -135,12 +135,19 @@ final class AccountsUi {
         share.setOnClickListener(x -> shareApp(act));
         box.addView(share);
 
+        LinearLayout actions = new LinearLayout(act);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        final TextView btnNew = actionButton(act, "+ Compte vaovao", ACCENT);
+        final TextView btnReport = actionButton(act, "\uD83D\uDCCA Tatitra", 0x44FFFFFF);
+        final TextView btnClose = actionButton(act, "Akatona", 0x44FFFFFF);
+        actions.addView(btnNew, actionLp(act, 1.4f));
+        actions.addView(btnReport, actionLp(act, 1f));
+        actions.addView(btnClose, actionLp(act, 1f));
+        box.addView(actions);
+
         final AlertDialog dialog = new AlertDialog.Builder(act)
                 .setTitle(title)
                 .setView(box)
-                .setPositiveButton("+ Compte vaovao", null)
-                .setNeutralButton("\uD83D\uDCCA Tatitra", null)
-                .setNegativeButton("Akatona", null)
                 .create();
 
         refresh[0] = new Runnable() {
@@ -215,24 +222,43 @@ final class AccountsUi {
             }
         });
 
-        dialog.setOnShowListener(d -> {
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-                    .setOnClickListener(x -> showEdit(act, store, null, grp[0], acc -> {
-                        refresh[0].run();
-                        if (autoPickNew && acc != null) {
-                            dialog.dismiss();
-                            onPick.pick(acc);
-                        }
-                    }));
-            dialog.getButton(AlertDialog.BUTTON_NEUTRAL)
-                    .setOnClickListener(x -> showReport(act, store));
-        });
+        btnNew.setOnClickListener(x -> showEdit(act, store, null, grp[0], acc -> {
+            refresh[0].run();
+            if (autoPickNew && acc != null) {
+                dialog.dismiss();
+                onPick.pick(acc);
+            }
+        }));
+        btnReport.setOnClickListener(x -> showReport(act, store));
+        btnClose.setOnClickListener(x -> dialog.dismiss());
         dialog.setOnDismissListener(d -> {
             if (onDismiss != null) onDismiss.run();
         });
 
         refresh[0].run();
         dialog.show();
+    }
+
+    private static TextView actionButton(Context c, String text, int color) {
+        TextView t = new TextView(c);
+        t.setText(text);
+        t.setTextColor(Color.WHITE);
+        t.setTextSize(13);
+        t.setTypeface(null, Typeface.BOLD);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(c, 6), dp(c, 11), dp(c, 6), dp(c, 11));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(color);
+        bg.setCornerRadius(dp(c, 10));
+        t.setBackground(bg);
+        return t;
+    }
+
+    private static LinearLayout.LayoutParams actionLp(Context c, float w) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, w);
+        lp.setMargins(dp(c, 3), dp(c, 2), dp(c, 3), dp(c, 10));
+        return lp;
     }
 
     private static void shareApp(Activity act) {
@@ -371,7 +397,7 @@ final class AccountsUi {
         col.addView(phone);
         if (active) {
             TextView on = new TextView(act);
-            on.setText("\u25CF Miditra izao");
+            on.setText("\u25CF Tafiditra");
             on.setTextSize(12);
             on.setTextColor(CYAN);
             on.setTypeface(null, Typeface.BOLD);

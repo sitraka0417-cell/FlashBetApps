@@ -135,6 +135,34 @@
     return false;
   }
 
+  // Mbola hita ve ny bokotra "Connexion" / "Inscription" (=tsy mbola tafiditra) ?
+  var OUT_TXT = /^(connexion|se connecter|s'inscrire|inscription)$/i;
+  function loggedOutVisible() {
+    var els = document.querySelectorAll('a,button,[role="button"],span,div,li');
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (el.children.length > 0) continue;
+      var t = (el.textContent || '').trim();
+      if (t.length < 5 || t.length > 14 || !OUT_TXT.test(t)) continue;
+      if (visible(el)) return true;
+    }
+    return false;
+  }
+
+  var authLast = null, authSentAt = 0, inStreak = 0, authTick = 0;
+  function checkAuth() {
+    if (pwdFields().length > 0) return;
+    if ((authTick++ % 2) !== 0) return;
+    var now = Date.now();
+    if (loggedOutVisible()) {
+      inStreak = 0;
+      if (authLast !== true || now - authSentAt > 5000) { authLast = true; authSentAt = now; B.authState(true); }
+    } else {
+      inStreak++;
+      if (inStreak >= 3 && authLast !== false) { authLast = false; authSentAt = now; B.authState(false); }
+    }
+  }
+
   // Tsindrio ho azy ny bouton "Se connecter"
   function clickSubmit(pwd) {
     var btn = null;
@@ -229,6 +257,7 @@
       }
     }
     if (B.wdPending()) B.wdState(countPhrase(), countErr());
+    checkAuth();
   }
   setInterval(tick, 700);
   setTimeout(function () {

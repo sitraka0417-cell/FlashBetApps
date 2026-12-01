@@ -106,6 +106,7 @@ public class MainActivity extends AppCompatActivity {
     private String pendUser = null;
     private String pendPass = null;
     private long pendTime = 0L;
+    private volatile long lastLoginAt = 0L;
     private final Set<String> askedReg = new HashSet<>();
 
     // Retrait miandry fanamafisana
@@ -667,6 +668,7 @@ public class MainActivity extends AppCompatActivity {
         final AccountStore.Account a = store.find(u);
         store.setActiveId(a != null ? a.id : null);
         store.setActiveVerified(a != null);
+        lastLoginAt = System.currentTimeMillis();
         if (a != null) {
             int n = store.increment(a.id);
             Toast.makeText(this, a.phone + " \u2022 niditra impiro androany: " + n, Toast.LENGTH_SHORT).show();
@@ -690,6 +692,7 @@ public class MainActivity extends AppCompatActivity {
                         store.increment(na.id);
                         store.setActiveId(na.id);
                         store.setActiveVerified(true);
+                        lastLoginAt = System.currentTimeMillis();
                         Toast.makeText(this, "Voatahiry ny compte", Toast.LENGTH_SHORT).show();
                     });
         }
@@ -804,8 +807,6 @@ public class MainActivity extends AppCompatActivity {
         public void formState(final boolean hasPwd) {
             runOnUiThread(() -> {
                 if (!isFlashPage()) return;
-                // tsy misy pejy login = miditra tokoa ilay compte farany (raha misy)
-                store.setActiveVerified(!hasPwd && store.getActiveId() != null);
                 handleFormState(hasPwd);
             });
         }
@@ -846,6 +847,22 @@ public class MainActivity extends AppCompatActivity {
         public void awaitingCode() {
             runOnUiThread(() -> {
                 if (isFlashPage() && pendUser != null) pendTime = System.currentTimeMillis();
+            });
+        }
+
+        /** loggedOut = mbola hita ny bokotra "Connexion"/"Inscription" => tsy mbola tafiditra. */
+        @JavascriptInterface
+        public void authState(final boolean loggedOut) {
+            runOnUiThread(() -> {
+                if (!isFlashPage()) return;
+                if (loggedOut) {
+                    // mbola vao tafiditra ve? avelao kely ny pejy hanavao ny header
+                    if (System.currentTimeMillis() - lastLoginAt < 8000) return;
+                    store.setActiveId(null);
+                    store.setActiveVerified(false);
+                } else {
+                    store.setActiveVerified(store.getActiveId() != null);
+                }
             });
         }
 
