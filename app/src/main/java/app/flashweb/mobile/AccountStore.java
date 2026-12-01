@@ -28,7 +28,8 @@ final class AccountStore {
         String pass = "";
         String day = "";   // yyyy-MM-dd farany nidirana
         int count = 0;     // isan'ny fidirana tamin'io andro io
-        int grp = 0;       // lisitra: 0 = 1,2,3  ; 1 = 1',2',3'  ; 2 = 1",2",3"
+        int grp = 0;       // lisitra: 0 = 1,2,3  ; 1 = 1',2',3'  ; 2 = 1",2",3" ; 3+ = nampiana
+        String name = "";  // anarana (tsy tsy maintsy)
     }
 
     static final class Withdrawal {
@@ -60,6 +61,7 @@ final class AccountStore {
             p = ctx.getSharedPreferences("flash_accounts_fallback", Context.MODE_PRIVATE);
         }
         sp = p;
+        loadGroups();
         load();
         loadWd();
     }
@@ -160,12 +162,95 @@ final class AccountStore {
 
     // ------------------------------------------------- Lisitra (sokajy) sy laharana
 
-    static final int GROUPS = 3;
+    /** Endrika (suffixe) isaky ny lisitra: "" = 1,2,3 ; "'" = 1',2',3' ; "\"" ; ary ireo nampiana ("#", "*"...). */
+    private final List<String> suffixes = new ArrayList<>();
 
-    static String label(int grp, int n) {
-        if (grp == 1) return n + "'";
-        if (grp == 2) return n + "\"";
-        return String.valueOf(n);
+    int groupCount() {
+        return suffixes.size();
+    }
+
+    String suffix(int g) {
+        return (g >= 0 && g < suffixes.size()) ? suffixes.get(g) : "";
+    }
+
+    String sample(int g) {
+        String s = suffix(g);
+        return "1" + s + " 2" + s + " 3" + s;
+    }
+
+    String label(int grp, int n) {
+        return n + suffix(grp);
+    }
+
+    private static String norm(String s) {
+        return s.replace("\u2019\u2019", "\"").replace("''", "\"").replace("\u201D", "\"")
+                .replace("\u2033", "\"").replace("\u2019", "'").replace("\u2032", "'");
+    }
+
+    /** raw = "1#" na "#" ... ; -1 = tsy mety ; -2 = efa misy ; hafa = index vaovao. */
+    synchronized int addGroup(String raw) {
+        String t = raw == null ? "" : raw.trim();
+        int i = 0;
+        while (i < t.length() && Character.isDigit(t.charAt(i))) i++;
+        String sfx = t.substring(i).trim();
+        if (sfx.isEmpty() || sfx.length() > 4) return -1;
+        for (int k = 0; k < sfx.length(); k++) {
+            char c = sfx.charAt(k);
+            if (Character.isDigit(c) || Character.isWhitespace(c)) return -1;
+        }
+        String key = norm(sfx);
+        for (String e : suffixes) {
+            if (norm(e).equals(key)) return -2;
+        }
+        suffixes.add(sfx);
+        saveGroups();
+        return suffixes.size() - 1;
+    }
+
+    /** Mamafa ny lisitra nampiana farany raha foana. */
+    synchronized boolean removeLastGroup() {
+        int g = suffixes.size() - 1;
+        if (g < 3 || !listGroup(g).isEmpty()) return false;
+        suffixes.remove(g);
+        saveGroups();
+        return true;
+    }
+
+    private void saveGroups() {
+        try {
+            JSONArray arr = new JSONArray();
+            for (String e : suffixes) arr.put(e);
+            sp.edit().putString("gsuf", arr.toString()).apply();
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void loadGroups() {
+        suffixes.clear();
+        try {
+            String s = sp.getString("gsuf", null);
+            if (s != null) {
+                JSONArray arr = new JSONArray(s);
+                for (int i = 0; i < arr.length(); i++) suffixes.add(arr.getString(i));
+            }
+        } catch (Exception ignored) {
+        }
+        if (suffixes.size() < 3) {
+            suffixes.clear();
+            suffixes.add("");
+            suffixes.add("'");
+            suffixes.add("\"");
+        }
+    }
+
+    // ---------------------------------------------------------- Clé d'accès
+
+    synchronized boolean isActivated(String devHash) {
+        return sp.getInt("actkey", 0) > 0 && devHash.equals(sp.getString("actdev", null));
+    }
+
+    synchronized void setActivated(int keyId, String devHash) {
+        sp.edit().putInt("actkey", keyId).putString("actdev", devHash).apply();
     }
 
     /** 9 chiffre farany: fototra hitadiavana laharana mitovy. */
@@ -216,13 +301,15 @@ final class AccountStore {
         } catch (NumberFormatException e) {
             return null;
         }
-        String r = t.substring(i).trim();
-        int g;
-        if (r.isEmpty()) g = 0;
-        else if (r.equals("'") || r.equals("\u2019") || r.equals("\u2032")) g = 1;
-        else if (r.equals("\"") || r.equals("''") || r.equals("\u201D") || r.equals("\u2033")
-                || r.equals("\u2019\u2019")) g = 2;
-        else return null;
+        String r = norm(t.substring(i).trim());
+        int g = -1;
+        for (int k = 0; k < suffixes.size(); k++) {
+            if (norm(suffixes.get(k)).equals(r)) {
+                g = k;
+                break;
+            }
+        }
+        if (g < 0) return null;
         List<Account> l = listGroup(g);
         return (n >= 1 && n <= l.size()) ? l.get(n - 1) : null;
     }
@@ -254,7 +341,7 @@ final class AccountStore {
     /** Afindra any amin'ny faran'ny lisitra iray hafa. */
     synchronized void moveToGroup(Account a, int g) {
         int i = idx(a);
-        if (i < 0 || g < 0 || g >= GROUPS) return;
+        if (i < 0 || g < 0 || g >= suffixes.size()) return;
         Account x = accounts.get(i);
         if (x.grp == g) return;
         accounts.remove(i);
@@ -265,7 +352,7 @@ final class AccountStore {
 
     synchronized int getLastGroup() {
         int g = sp.getInt("lastgrp", 0);
-        return (g < 0 || g >= GROUPS) ? 0 : g;
+        return (g < 0 || g >= suffixes.size()) ? 0 : g;
     }
 
     synchronized void setLastGroup(int g) {
@@ -337,6 +424,7 @@ final class AccountStore {
                 o.put("day", a.day);
                 o.put("count", a.count);
                 o.put("grp", a.grp);
+                o.put("name", a.name);
                 arr.put(o);
             }
             sp.edit().putString(KEY, arr.toString()).apply();
@@ -376,7 +464,8 @@ final class AccountStore {
                 a.day = o.optString("day", "");
                 a.count = o.optInt("count", 0);
                 a.grp = o.optInt("grp", 0);
-                if (a.grp < 0 || a.grp >= GROUPS) a.grp = 0;
+                if (a.grp < 0 || a.grp >= suffixes.size()) a.grp = 0;
+                a.name = o.optString("name", "");
                 accounts.add(a);
             }
         } catch (Exception ignored) {

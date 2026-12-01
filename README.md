@@ -18,6 +18,11 @@ Tag `v1.0` (`git tag v1.0 && git push --tags`) → mamoaka **Release** misy ny A
 `https://github.com/sitraka0417-cell/FlashBetApps/releases/latest/download/FlashBet.apk`
 (mivaingana ho azy isaky ny build ; mila public ny repo). Ao anaty app: tab 👤 > "Zarao ny app".
 
+## Clé d'accès (tsy mila Firebase)
+- Ny hash (SHA-256) an'ny clé 100 dia ao amin'ny `app/src/main/assets/fb_keys.txt` (alamina amin'ny Termux, tsy ao anaty repo ny clé tena izy).
+- Ny GitHub Issues no mitahiry hoe iza appareil no nampiasa ny clé (`KEY-007 DEV-xxxx`). Mila secret `GH_KEY_TOKEN` (fine-grained token, repo ity ihany, Issues: Read and write).
+- Raha tsy misy fb_keys.txt dia tsy misy clé angatahina.
+
 ## Fampiasana vaovao
 - **Pull-to-refresh**: mijorojoro midina amin'ny tampon'ny pejy mba hanavao azy.
 - **Compte maro**: tsindrio ny tab 👤 eo amin'ny sisiny havia (azo alefa miakatra/midina) mba hitantana ny compte

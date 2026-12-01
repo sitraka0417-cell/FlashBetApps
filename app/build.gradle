@@ -5,6 +5,8 @@ plugins {
 // URL no sokafana. Azo ovaina: START_URL=https://... gradle assembleRelease
 def startUrl = System.getenv('START_URL') ?: 'https://m.flashbet.mg/'
 // Lien directe hizarana ny APK (GitHub Releases, farany)
+def ghRepo = System.getenv('GH_REPO') ?: 'sitraka0417-cell/FlashBetApps'
+def ghToken = System.getenv('GH_KEY_TOKEN') ?: ''
 def shareUrl = System.getenv('SHARE_URL') ?: 'https://github.com/sitraka0417-cell/FlashBetApps/releases/latest/download/FlashBet.apk'
 // versionCode miakatra ho azy amin'ny GitHub (VERSION_CODE = run number)
 def appVersionCode = (System.getenv('VERSION_CODE') ?: '1').toInteger()
@@ -21,6 +23,8 @@ android {
         versionName "1.${appVersionCode}"
         buildConfigField 'String', 'START_URL', "\"${startUrl}\""
         buildConfigField 'String', 'SHARE_URL', "\"${shareUrl}\""
+        buildConfigField 'String', 'GH_REPO', "\"${ghRepo}\""
+        buildConfigField 'String', 'GH_TOKEN', "\"${ghToken}\""
     }
 
     buildFeatures {

@@ -55,6 +55,8 @@ jobs:
           START_URL: ${{ inputs.start_url }}
           VERSION_CODE: ${{ github.run_number }}
           SHARE_URL: https://github.com/${{ github.repository }}/releases/latest/download/FlashBet.apk
+          GH_REPO: ${{ github.repository }}
+          GH_KEY_TOKEN: ${{ secrets.GH_KEY_TOKEN }}
         run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Rename APK

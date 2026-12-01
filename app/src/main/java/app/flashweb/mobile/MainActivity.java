@@ -19,6 +19,7 @@ import android.os.Environment;
 import android.os.Message;
 import android.provider.MediaStore;
 import android.util.Base64;
+import android.text.InputType;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
@@ -37,6 +38,9 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.EditText;
+import android.widget.Button;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -171,11 +175,7 @@ public class MainActivity extends AppCompatActivity {
         setupWebView();
         registerNetworkCallback();
 
-        if (savedInstanceState != null) {
-            webView.restoreState(savedInstanceState);
-        } else {
-            webView.loadUrl(BuildConfig.START_URL);
-        }
+        gateAndStart(savedInstanceState);
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
@@ -696,6 +696,79 @@ public class MainActivity extends AppCompatActivity {
                         Toast.makeText(this, "Voatahiry ny compte", Toast.LENGTH_SHORT).show();
                     });
         }
+    }
+
+    // ------------------------------------------------------------ Clé d'accès
+
+    private void gateAndStart(final Bundle saved) {
+        if (!KeyGate.enabled(this) || store.isActivated(KeyGate.deviceHash(this))) {
+            startLoading(saved);
+            return;
+        }
+        swipe.setVisibility(View.INVISIBLE);
+        accountsTab.setVisibility(View.GONE);
+        showGate(saved);
+    }
+
+    private void startLoading(Bundle saved) {
+        swipe.setVisibility(View.VISIBLE);
+        accountsTab.setVisibility(View.VISIBLE);
+        if (saved == null || webView.restoreState(saved) == null) {
+            webView.loadUrl(BuildConfig.START_URL);
+        }
+    }
+
+    private void showGate(final Bundle saved) {
+        final EditText in = new EditText(this);
+        in.setHint("XXXX-XXXX-XXXX");
+        in.setSingleLine(true);
+        in.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        final TextView msg = new TextView(this);
+        msg.setTextSize(13);
+        msg.setPadding(0, 12, 0, 0);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(60, 10, 60, 0);
+        box.addView(in);
+        box.addView(msg);
+        final AlertDialog d = new AlertDialog.Builder(this)
+                .setTitle("Clé d'accès")
+                .setMessage("Soraty ny clé d'accès nomena anao hampiasana ny app.")
+                .setView(box)
+                .setCancelable(false)
+                .setPositiveButton("Alefa", null)
+                .setNegativeButton("Hiala", (x, w) -> finish())
+                .create();
+        d.setOnShowListener(x -> d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(y -> {
+            final Button b = d.getButton(AlertDialog.BUTTON_POSITIVE);
+            final String key = in.getText().toString();
+            b.setEnabled(false);
+            msg.setTextColor(0xFF9E9E9E);
+            msg.setText("Mamarina...");
+            final android.content.Context app = getApplicationContext();
+            new Thread(() -> {
+                final int id = KeyGate.keyId(app, key);
+                final int r = KeyGate.activate(app, key);
+                runOnUiThread(() -> {
+                    if (r == KeyGate.OK) {
+                        store.setActivated(id, KeyGate.deviceHash(this));
+                        d.dismiss();
+                        startLoading(saved);
+                        return;
+                    }
+                    String m;
+                    if (r == KeyGate.INVALID) m = "Clé tsy marina.";
+                    else if (r == KeyGate.USED_ELSEWHERE) m = "Efa nampiasaina tamin'ny appareil hafa ity clé ity.";
+                    else if (r == KeyGate.NO_NETWORK) m = "Mila internet hanamarinana ny clé.";
+                    else m = "Tsy afaka nanamarina (hadisoana). Andramo indray.";
+                    msg.setTextColor(0xFFFF8A80);
+                    msg.setText(m);
+                    b.setEnabled(true);
+                });
+            }).start();
+        }));
+        d.show();
     }
 
     // ------------------------------------------------------------- Retrait
