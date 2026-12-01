@@ -40,6 +40,7 @@ final class AccountsUi {
     private static final int GREEN = 0xFF2ECC71;
     private static final int ORANGE = 0xFFFFB300;
     private static final int GRAY = 0xFF9E9E9E;
+    private static final int CYAN = 0xFF00BCD4;
 
     private AccountsUi() {
     }
@@ -48,61 +49,164 @@ final class AccountsUi {
         return Math.round(v * c.getResources().getDisplayMetrics().density);
     }
 
+    private static final String[] GROUP_SAMPLE = {"1 2 3", "1' 2' 3'", "1\" 2\" 3\""};
+
     static void showList(final Activity act, final AccountStore store, String title,
                          final boolean autoPickNew, final OnPick onPick, final Runnable onDismiss) {
+        final LinearLayout box = new LinearLayout(act);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(act, 12), dp(act, 4), dp(act, 12), dp(act, 0));
+
+        final int[] grp = {store.getLastGroup()};
+        final boolean[] organize = {false};
+
+        // Fikarohana
+        final EditText search = new EditText(act);
+        search.setHint("\uD83D\uDD0D Karohy laharana...");
+        search.setSingleLine(true);
+        search.setTextSize(14);
+        box.addView(search, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Sokajy lisitra
+        LinearLayout chipsRow = new LinearLayout(act);
+        chipsRow.setOrientation(LinearLayout.HORIZONTAL);
+        final TextView[] chips = new TextView[AccountStore.GROUPS];
+        final Runnable[] refresh = new Runnable[1];
+        for (int i = 0; i < AccountStore.GROUPS; i++) {
+            final int g = i;
+            TextView c = new TextView(act);
+            c.setTextColor(Color.WHITE);
+            c.setTextSize(12);
+            c.setGravity(Gravity.CENTER);
+            c.setPadding(dp(act, 4), dp(act, 6), dp(act, 4), dp(act, 6));
+            c.setOnClickListener(x -> {
+                grp[0] = g;
+                store.setLastGroup(g);
+                search.setText("");
+                refresh[0].run();
+            });
+            chips[i] = c;
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.setMargins(dp(act, 2), dp(act, 6), dp(act, 2), dp(act, 4));
+            chipsRow.addView(c, lp);
+        }
+        box.addView(chipsRow);
+
+        // Fandaminana (ampifamadihana / afindra)
+        final TextView orgBtn = new TextView(act);
+        orgBtn.setTextSize(13);
+        orgBtn.setGravity(Gravity.CENTER);
+        orgBtn.setTypeface(null, Typeface.BOLD);
+        orgBtn.setPadding(dp(act, 8), dp(act, 7), dp(act, 8), dp(act, 7));
+        orgBtn.setOnClickListener(x -> {
+            organize[0] = !organize[0];
+            refresh[0].run();
+        });
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        olp.setMargins(dp(act, 2), dp(act, 2), dp(act, 2), dp(act, 4));
+        box.addView(orgBtn, olp);
+
         final LinearLayout root = new LinearLayout(act);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(act, 8), dp(act, 4), dp(act, 8), dp(act, 4));
         ScrollView scroll = new ScrollView(act);
         scroll.addView(root);
+        int h = Math.round(act.getResources().getDisplayMetrics().heightPixels * 0.42f);
+        box.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h));
+
+        // Totale retrait androany (compte rehetra, anisan'ny efa voafafa)
+        final TextView total = new TextView(act);
+        total.setTextColor(ORANGE);
+        total.setTextSize(15);
+        total.setTypeface(null, Typeface.BOLD);
+        total.setPadding(dp(act, 8), dp(act, 8), dp(act, 8), dp(act, 8));
+        box.addView(total);
 
         final AlertDialog dialog = new AlertDialog.Builder(act)
                 .setTitle(title)
-                .setView(scroll)
+                .setView(box)
                 .setPositiveButton("+ Compte vaovao", null)
                 .setNeutralButton("\uD83D\uDCCA Tatitra", null)
                 .setNegativeButton("Akatona", null)
                 .create();
 
-        final Runnable[] refresh = new Runnable[1];
         refresh[0] = new Runnable() {
             @Override
             public void run() {
+                // chips
+                for (int i = 0; i < AccountStore.GROUPS; i++) {
+                    List<AccountStore.Account> gl = store.listGroup(i);
+                    int on = 0;
+                    for (AccountStore.Account a : gl) if (store.todayCount(a) > 0) on++;
+                    chips[i].setText(GROUP_SAMPLE[i] + "\n" + on + "/" + gl.size());
+                    GradientDrawable bg = new GradientDrawable();
+                    bg.setCornerRadius(dp(act, 10));
+                    bg.setColor(i == grp[0] ? ACCENT : 0x33FFFFFF);
+                    chips[i].setBackground(bg);
+                }
+                // bouton fandaminana
+                GradientDrawable ob = new GradientDrawable();
+                ob.setCornerRadius(dp(act, 10));
+                ob.setColor(organize[0] ? ORANGE : 0x33FFFFFF);
+                orgBtn.setBackground(ob);
+                orgBtn.setTextColor(organize[0] ? Color.BLACK : Color.WHITE);
+                orgBtn.setText(organize[0]
+                        ? "\u2714 Vita ny fandaminana (\u25B2\u25BC afindra, \u21C4 ampifamadihana)"
+                        : "\u21C5 Alamino / ampifamadiho ny laharana");
+
+                // rows
+                String q = search.getText().toString().trim();
+                String qd = q.replaceAll("\\D", "");
+                List<AccountStore.Account> rows = new java.util.ArrayList<>();
+                if (!q.isEmpty()) {
+                    for (int g = 0; g < AccountStore.GROUPS; g++) {
+                        for (AccountStore.Account a : store.listGroup(g)) {
+                            boolean hit = a.phone.contains(q)
+                                    || (!qd.isEmpty() && a.phone.replaceAll("\\D", "").contains(qd));
+                            if (hit) rows.add(a);
+                        }
+                    }
+                } else {
+                    rows = store.listGroup(grp[0]);
+                }
                 root.removeAllViews();
-                List<AccountStore.Account> list = store.list();
-                if (list.isEmpty()) {
+                if (rows.isEmpty()) {
                     TextView t = new TextView(act);
-                    t.setText("Tsy mbola misy compte voatahiry.\nTsindrio ny \"+ Compte vaovao\".");
+                    t.setText(q.isEmpty()
+                            ? "Tsy mbola misy compte ao amin'ity lisitra ity.\nTsindrio ny \"+ Compte vaovao\"."
+                            : "Tsy hita ny \"" + q + "\".");
                     t.setTextColor(GRAY);
                     t.setTextSize(14);
                     t.setPadding(dp(act, 12), dp(act, 16), dp(act, 12), dp(act, 16));
                     root.addView(t);
                 }
-                int i = 1;
-                for (AccountStore.Account a : list) {
-                    root.addView(buildRow(act, store, a, i, dialog, onPick, refresh[0]));
-                    i++;
+                for (AccountStore.Account a : rows) {
+                    root.addView(buildRow(act, store, a, dialog, onPick, refresh[0], organize[0]));
                 }
-                // Totale retrait androany (compte rehetra, anisan'ny efa voafafa)
-                View line = new View(act);
-                line.setBackgroundColor(0x33FFFFFF);
-                LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, dp(act, 1));
-                llp.setMargins(0, dp(act, 8), 0, dp(act, 4));
-                root.addView(line, llp);
-                TextView total = new TextView(act);
                 total.setText("Totale retrait androany: " + AccountStore.formatAr(store.todayTotal(null)));
-                total.setTextColor(ORANGE);
-                total.setTextSize(15);
-                total.setTypeface(null, Typeface.BOLD);
-                total.setPadding(dp(act, 8), dp(act, 8), dp(act, 8), dp(act, 8));
-                root.addView(total);
             }
         };
 
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int st, int c, int a) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int st, int b, int c) {
+                refresh[0].run();
+            }
+
+            @Override
+            public void afterTextChanged(android.text.Editable e) {
+            }
+        });
+
         dialog.setOnShowListener(d -> {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-                    .setOnClickListener(x -> showEdit(act, store, null, acc -> {
+                    .setOnClickListener(x -> showEdit(act, store, null, grp[0], acc -> {
                         refresh[0].run();
                         if (autoPickNew && acc != null) {
                             dialog.dismiss();
@@ -120,37 +224,119 @@ final class AccountsUi {
         dialog.show();
     }
 
+    /** Menio: ampifamadihana laharana / afindra any amin'ny lisitra hafa. */
+    private static void showNumberMenu(final Activity act, final AccountStore store,
+                                       final AccountStore.Account a, final Runnable refresh) {
+        final String cur = store.labelOf(a);
+        final java.util.ArrayList<String> items = new java.util.ArrayList<>();
+        final java.util.ArrayList<Integer> targets = new java.util.ArrayList<>();
+        items.add("\u21C4 Ampifamadiho amin'ny laharana hafa...");
+        targets.add(-1);
+        for (int g = 0; g < AccountStore.GROUPS; g++) {
+            if (g == a.grp) continue;
+            items.add("\u279C Afindrao any amin'ny lisitra " + GROUP_SAMPLE[g]);
+            targets.add(g);
+        }
+        new AlertDialog.Builder(act)
+                .setTitle(a.phone + "  (" + cur + ")")
+                .setItems(items.toArray(new String[0]), (d, which) -> {
+                    int t = targets.get(which);
+                    if (t < 0) {
+                        showSwapInput(act, store, a, refresh);
+                    } else {
+                        store.moveToGroup(a, t);
+                        Toast.makeText(act, a.phone + " \u2192 " + store.labelOf(a), Toast.LENGTH_SHORT).show();
+                        refresh.run();
+                    }
+                })
+                .setNegativeButton("Akatona", null)
+                .show();
+    }
+
+    private static void showSwapInput(final Activity act, final AccountStore store,
+                                      final AccountStore.Account a, final Runnable refresh) {
+        final EditText in = new EditText(act);
+        in.setHint("Ohatra: 2   na   3'   na   1\"");
+        in.setSingleLine(true);
+        LinearLayout box = new LinearLayout(act);
+        box.setPadding(dp(act, 20), dp(act, 8), dp(act, 20), 0);
+        box.addView(in, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        final AlertDialog d = new AlertDialog.Builder(act)
+                .setTitle("Ampifamadiho ny " + store.labelOf(a) + " amin'ny...")
+                .setView(box)
+                .setPositiveButton("Ampifamadiho", null)
+                .setNegativeButton("Akatona", null)
+                .create();
+        d.setOnShowListener(x -> d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(y -> {
+            AccountStore.Account other = store.findByLabel(in.getText().toString());
+            if (other == null) {
+                Toast.makeText(act, "Tsy misy io laharana io", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (other.id.equals(a.id)) {
+                Toast.makeText(act, "Mitovy ny compte roa", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            String la = store.labelOf(a), lb = store.labelOf(other);
+            store.swapWith(a, other);
+            d.dismiss();
+            Toast.makeText(act, "Nifanakalo: " + la + " \u21C4 " + lb, Toast.LENGTH_SHORT).show();
+            refresh.run();
+        }));
+        if (d.getWindow() != null) {
+            d.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE);
+        }
+        d.show();
+    }
+
     private static View buildRow(final Activity act, final AccountStore store,
-                                 final AccountStore.Account a, int index, final AlertDialog dialog,
-                                 final OnPick onPick, final Runnable refresh) {
+                                 final AccountStore.Account a, final AlertDialog dialog,
+                                 final OnPick onPick, final Runnable refresh, final boolean organize) {
         LinearLayout row = new LinearLayout(act);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(act, 4), dp(act, 10), dp(act, 4), dp(act, 10));
+        row.setPadding(dp(act, 4), dp(act, 9), dp(act, 4), dp(act, 9));
+        final boolean active = a.id.equals(store.getActiveId());
         TypedValue tv = new TypedValue();
         if (act.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, tv, true)) {
             row.setBackgroundResource(tv.resourceId);
         }
+        if (active) {
+            GradientDrawable ab = new GradientDrawable();
+            ab.setColor(0x2200BCD4);
+            ab.setCornerRadius(dp(act, 8));
+            row.setBackground(ab);
+        }
         int today = store.todayCount(a);
         long wdToday = store.todayTotal(a.id);
 
+        // Laharana (tsindrio = ampifamadihana / afindra)
         TextView num = new TextView(act);
-        num.setText(index + ".");
-        num.setTextColor(GRAY);
-        num.setTextSize(15);
+        num.setText(store.labelOf(a));
+        num.setTextColor(0xFFFFFFFF);
+        num.setTextSize(14);
         num.setTypeface(null, Typeface.BOLD);
         num.setGravity(Gravity.CENTER);
-        row.addView(num, new LinearLayout.LayoutParams(dp(act, 30),
-                ViewGroup.LayoutParams.WRAP_CONTENT));
+        GradientDrawable nb = new GradientDrawable();
+        nb.setColor(0x33FFFFFF);
+        nb.setCornerRadius(dp(act, 8));
+        num.setBackground(nb);
+        num.setOnClickListener(x -> showNumberMenu(act, store, a, refresh));
+        LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(dp(act, 38), dp(act, 30));
+        nlp.setMargins(0, 0, dp(act, 6), 0);
+        row.addView(num, nlp);
 
-        TextView mark = new TextView(act);
-        mark.setText(today > 0 ? "\u2713" : "");
-        mark.setTextColor(GREEN);
-        mark.setTextSize(18);
-        mark.setTypeface(null, Typeface.BOLD);
-        mark.setGravity(Gravity.CENTER);
-        row.addView(mark, new LinearLayout.LayoutParams(dp(act, 20),
-                ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (!organize) {
+            TextView mark = new TextView(act);
+            mark.setText(today > 0 ? "\u2713" : "");
+            mark.setTextColor(GREEN);
+            mark.setTextSize(18);
+            mark.setTypeface(null, Typeface.BOLD);
+            mark.setGravity(Gravity.CENTER);
+            row.addView(mark, new LinearLayout.LayoutParams(dp(act, 20),
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
 
         LinearLayout col = new LinearLayout(act);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -159,11 +345,19 @@ final class AccountsUi {
         phone.setTextSize(17);
         phone.setTextColor(Color.WHITE);
         phone.setTypeface(null, Typeface.BOLD);
+        col.addView(phone);
+        if (active) {
+            TextView on = new TextView(act);
+            on.setText("\u25CF Miditra izao");
+            on.setTextSize(12);
+            on.setTextColor(CYAN);
+            on.setTypeface(null, Typeface.BOLD);
+            col.addView(on);
+        }
         TextView sub = new TextView(act);
         sub.setText(today > 0 ? "Efa nidirana androany" : "Mbola tsy nidirana androany");
         sub.setTextSize(12);
         sub.setTextColor(today > 0 ? GREEN : GRAY);
-        col.addView(phone);
         col.addView(sub);
         if (wdToday > 0) {
             TextView wd = new TextView(act);
@@ -175,6 +369,37 @@ final class AccountsUi {
         }
         row.addView(col, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        if (organize) {
+            TextView up = new TextView(act);
+            up.setText("\u25B2");
+            up.setTextSize(20);
+            up.setTextColor(Color.WHITE);
+            up.setPadding(dp(act, 12), dp(act, 6), dp(act, 12), dp(act, 6));
+            up.setOnClickListener(x -> {
+                store.move(a, -1);
+                refresh.run();
+            });
+            row.addView(up);
+            TextView dn = new TextView(act);
+            dn.setText("\u25BC");
+            dn.setTextSize(20);
+            dn.setTextColor(Color.WHITE);
+            dn.setPadding(dp(act, 12), dp(act, 6), dp(act, 12), dp(act, 6));
+            dn.setOnClickListener(x -> {
+                store.move(a, 1);
+                refresh.run();
+            });
+            row.addView(dn);
+            TextView sw = new TextView(act);
+            sw.setText("\u21C4");
+            sw.setTextSize(20);
+            sw.setTextColor(ORANGE);
+            sw.setPadding(dp(act, 12), dp(act, 6), dp(act, 8), dp(act, 6));
+            sw.setOnClickListener(x -> showNumberMenu(act, store, a, refresh));
+            row.addView(sw);
+            return row;
+        }
 
         if (today > 0) {
             TextView badge = new TextView(act);
@@ -201,7 +426,7 @@ final class AccountsUi {
         edit.setTextSize(20);
         edit.setTextColor(GRAY);
         edit.setPadding(dp(act, 8), dp(act, 8), dp(act, 8), dp(act, 8));
-        edit.setOnClickListener(x -> showEdit(act, store, a, acc -> refresh.run()));
+        edit.setOnClickListener(x -> showEdit(act, store, a, a.grp, acc -> refresh.run()));
         row.addView(edit);
 
         TextView del = new TextView(act);
@@ -223,7 +448,7 @@ final class AccountsUi {
     }
 
     static void showEdit(final Activity act, final AccountStore store,
-                         final AccountStore.Account existing, final OnPick onSaved) {
+                         final AccountStore.Account existing, final int defaultGrp, final OnPick onSaved) {
         LinearLayout box = new LinearLayout(act);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(act, 20), dp(act, 8), dp(act, 20), 0);
@@ -268,6 +493,7 @@ final class AccountsUi {
                 }
                 AccountStore.Account target = existing != null ? existing
                         : (dup != null ? dup : new AccountStore.Account());
+                if (existing == null && dup == null) target.grp = defaultGrp;
                 target.phone = p1;
                 target.pass = p2;
                 store.upsert(target);

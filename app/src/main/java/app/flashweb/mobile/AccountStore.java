@@ -13,6 +13,7 @@ import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -27,6 +28,7 @@ final class AccountStore {
         String pass = "";
         String day = "";   // yyyy-MM-dd farany nidirana
         int count = 0;     // isan'ny fidirana tamin'io andro io
+        int grp = 0;       // lisitra: 0 = 1,2,3  ; 1 = 1',2',3'  ; 2 = 1",2",3"
     }
 
     static final class Withdrawal {
@@ -155,6 +157,121 @@ final class AccountStore {
         save();
     }
 
+
+    // ------------------------------------------------- Lisitra (sokajy) sy laharana
+
+    static final int GROUPS = 3;
+
+    static String label(int grp, int n) {
+        if (grp == 1) return n + "'";
+        if (grp == 2) return n + "\"";
+        return String.valueOf(n);
+    }
+
+    /** 9 chiffre farany: fototra hitadiavana laharana mitovy. */
+    static String normKey(String s) {
+        String d = digits(s);
+        return d.length() > 9 ? d.substring(d.length() - 9) : d;
+    }
+
+    private int idx(Account a) {
+        if (a == null || a.id == null) return -1;
+        for (int i = 0; i < accounts.size(); i++) {
+            if (a.id.equals(accounts.get(i).id)) return i;
+        }
+        return -1;
+    }
+
+    synchronized List<Account> listGroup(int g) {
+        List<Account> out = new ArrayList<>();
+        for (Account a : accounts) {
+            if (a.grp == g) out.add(a);
+        }
+        return out;
+    }
+
+    synchronized int indexInGroup(Account a) {
+        int n = 0;
+        for (Account x : accounts) {
+            if (x.grp == a.grp) n++;
+            if (x.id != null && x.id.equals(a.id)) return n;
+        }
+        return 0;
+    }
+
+    synchronized String labelOf(Account a) {
+        return label(a.grp, indexInGroup(a));
+    }
+
+    /** "2", "3'", "1\"" => compte mifanaraka amin'io laharana io. */
+    synchronized Account findByLabel(String s) {
+        if (s == null) return null;
+        String t = s.trim();
+        int i = 0;
+        while (i < t.length() && Character.isDigit(t.charAt(i))) i++;
+        if (i == 0) return null;
+        int n;
+        try {
+            n = Integer.parseInt(t.substring(0, i));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+        String r = t.substring(i).trim();
+        int g;
+        if (r.isEmpty()) g = 0;
+        else if (r.equals("'") || r.equals("\u2019") || r.equals("\u2032")) g = 1;
+        else if (r.equals("\"") || r.equals("''") || r.equals("\u201D") || r.equals("\u2033")
+                || r.equals("\u2019\u2019")) g = 2;
+        else return null;
+        List<Account> l = listGroup(g);
+        return (n >= 1 && n <= l.size()) ? l.get(n - 1) : null;
+    }
+
+    /** Mifanakalo toerana (ary lisitra raha samy hafa) ny compte roa. */
+    synchronized void swapWith(Account a, Account b) {
+        int ia = idx(a), ib = idx(b);
+        if (ia < 0 || ib < 0 || ia == ib) return;
+        Account x = accounts.get(ia), y = accounts.get(ib);
+        int g = x.grp;
+        x.grp = y.grp;
+        y.grp = g;
+        Collections.swap(accounts, ia, ib);
+        save();
+    }
+
+    /** dir = -1 (miakatra) na +1 (midina) ao anatin'ny lisitra. */
+    synchronized void move(Account a, int dir) {
+        List<Account> g = listGroup(a.grp);
+        int pos = -1;
+        for (int i = 0; i < g.size(); i++) {
+            if (g.get(i).id.equals(a.id)) pos = i;
+        }
+        int np = pos + dir;
+        if (pos < 0 || np < 0 || np >= g.size()) return;
+        swapWith(g.get(pos), g.get(np));
+    }
+
+    /** Afindra any amin'ny faran'ny lisitra iray hafa. */
+    synchronized void moveToGroup(Account a, int g) {
+        int i = idx(a);
+        if (i < 0 || g < 0 || g >= GROUPS) return;
+        Account x = accounts.get(i);
+        if (x.grp == g) return;
+        accounts.remove(i);
+        x.grp = g;
+        accounts.add(x);
+        save();
+    }
+
+    synchronized int getLastGroup() {
+        int g = sp.getInt("lastgrp", 0);
+        return (g < 0 || g >= GROUPS) ? 0 : g;
+    }
+
+    synchronized void setLastGroup(int g) {
+        sp.edit().putInt("lastgrp", g).apply();
+    }
+
     // ----------------------------------------------------- Compte miasa (farany niditra)
 
     synchronized String getActiveId() {
@@ -208,6 +325,7 @@ final class AccountStore {
                 o.put("pass", a.pass);
                 o.put("day", a.day);
                 o.put("count", a.count);
+                o.put("grp", a.grp);
                 arr.put(o);
             }
             sp.edit().putString(KEY, arr.toString()).apply();
@@ -246,6 +364,8 @@ final class AccountStore {
                 a.pass = o.optString("pass", "");
                 a.day = o.optString("day", "");
                 a.count = o.optInt("count", 0);
+                a.grp = o.optInt("grp", 0);
+                if (a.grp < 0 || a.grp >= GROUPS) a.grp = 0;
                 accounts.add(a);
             }
         } catch (Exception ignored) {

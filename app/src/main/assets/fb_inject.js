@@ -19,6 +19,8 @@
     return out;
   }
 
+  var TEXTY = ['text', 'tel', 'email', 'number', 'search', ''];
+
   // Ny saha laharana/identifiant = ny input farany miseho alohan'ny saha mot de passe
   function userField(pwd) {
     var scope = pwd.form || document;
@@ -28,9 +30,25 @@
       var el = all[i];
       if (el === pwd) break;
       var t = (el.type || 'text').toLowerCase();
-      if (['text', 'tel', 'email', 'number', 'search', ''].indexOf(t) < 0) continue;
+      if (TEXTY.indexOf(t) < 0) continue;
       if (el.readOnly || el.disabled || !visible(el)) continue;
       best = el;
+    }
+    return best;
+  }
+
+  // Saha laharana finday (misy chiffre 9+) alohan'ny mot de passe: ho an'ny inscription
+  function phoneField(pwd) {
+    var scope = pwd.form || document;
+    var all = scope.querySelectorAll('input');
+    var best = null;
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (el === pwd) break;
+      var t = (el.type || 'text').toLowerCase();
+      if (TEXTY.indexOf(t) < 0) continue;
+      if (el.readOnly || el.disabled || !visible(el)) continue;
+      if ((el.value || '').replace(/\D/g, '').length >= 9) best = el;
     }
     return best;
   }
@@ -43,11 +61,13 @@
     el.dispatchEvent(new Event('change', { bubbles: true }));
   }
 
-
-  // ---- Retrait: fahafantarana ny pejy retrait (saha maribola + mot de passe)
+  // ---- Fahafantarana ny karazan'ny pejy
   var HINT = /montant|amount|maribola|somme|retrait|withdraw|retirer/i;
   var PHRASE = /en\s+cours\s+de\s+traitement/gi;
   var ERR = /erreur|incorrect|invalide|insuffisant|échec|echec|refus|interdit|impossible/gi;
+  var REG_URL = /inscription|register|signup|sign-up|creer|cr[ée]er|nouveau-compte/i;
+  var CODE_HINT = /otp|sms|confirm|v[ée]rif|code\s*(de|d')|code.*(re[cç]u|envoy)/i;
+  var SUBMIT_TXT = /connect|connex|login|log in|sign in|se connecter|miditra|midira|entrer|valider|soumettre|envoyer/i;
 
   function hintOf(el) {
     var s = (el.name || '') + ' ' + (el.id || '') + ' ' + (el.placeholder || '') + ' ' + (el.getAttribute('aria-label') || '');
@@ -76,6 +96,10 @@
     return /retrait|withdraw/i.test(location.href + ' ' + document.title);
   }
 
+  function isRegister(pw) {
+    return pw.length >= 2 || REG_URL.test(location.href);
+  }
+
   function readAmount(pwd) {
     var f = amountField(pwd, true);
     if (!f) return 0;
@@ -83,17 +107,66 @@
     return isNaN(v) ? 0 : v;
   }
 
+  function regData(pw) {
+    var pf = phoneField(pw[0]);
+    if (!pf) return null;
+    var p = pw[0].value || '';
+    if (!p) return null;
+    if (pw.length >= 2 && pw[1].value !== p) return null;
+    return { u: pf.value, p: p };
+  }
+
   function bodyText() { return (document.body && document.body.innerText) || ''; }
   function countPhrase() { return (bodyText().match(PHRASE) || []).length; }
   function countErr() { return (bodyText().match(ERR) || []).length; }
 
-  window.__fbFill = function (u, p) {
+  // Mbola miandry code de confirmation (SMS) ve ny pejy ?
+  function codeInputVisible() {
+    var all = document.querySelectorAll('input');
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      var t = (el.type || 'text').toLowerCase();
+      if (['text', 'tel', 'number', ''].indexOf(t) < 0) continue;
+      if (el.readOnly || el.disabled || !visible(el)) continue;
+      if (CODE_HINT.test(hintOf(el))) return true;
+      var ml = parseInt(el.getAttribute('maxlength') || '0', 10);
+      if (ml >= 4 && ml <= 8 && (t === 'tel' || t === 'number' || el.inputMode === 'numeric')) return true;
+    }
+    return false;
+  }
+
+  // Tsindrio ho azy ny bouton "Se connecter"
+  function clickSubmit(pwd) {
+    var btn = null;
+    if (pwd.form) btn = pwd.form.querySelector('button[type="submit"],input[type="submit"]');
+    if (!btn) {
+      var scope = pwd.form || document;
+      var cands = scope.querySelectorAll('button,input[type="submit"],input[type="button"],[role="button"],a[class*="btn"],a[class*="button"]');
+      var after = [];
+      for (var i = 0; i < cands.length; i++) {
+        var el = cands[i];
+        if (!visible(el) || el.disabled) continue;
+        if (pwd.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) after.push(el);
+      }
+      for (var j = 0; j < after.length; j++) {
+        var txt = (after[j].innerText || after[j].value || after[j].textContent || '');
+        if (SUBMIT_TXT.test(txt)) { btn = after[j]; break; }
+      }
+      if (!btn && after.length) btn = after[0];
+    }
+    if (btn) btn.click();
+    else if (pwd.form && pwd.form.requestSubmit) pwd.form.requestSubmit();
+  }
+
+  window.__fbFill = function (u, p, submit) {
     var pw = pwdFields();
-    if (!pw.length) return false;
+    if (pw.length !== 1) return false;
     var pwd = pw[0];
+    if (isWithdraw(pwd) || isRegister(pw)) return false;
     var uf = userField(pwd);
     if (uf) setVal(uf, u);
     setVal(pwd, p);
+    if (submit) setTimeout(function () { clickSubmit(pwd); }, 350);
     return true;
   };
 
@@ -105,11 +178,16 @@
     })['catch'](function () {});
   };
 
-  // Raisina izay soratana (laharana + mot de passe) mba hahafantarana ny fidirana
+  // Raisina izay soratana (laharana + mot de passe) mba hahafantarana ny fidirana / inscription
   var tt = null;
   function report() {
     var pw = pwdFields();
-    if (pw.length !== 1 || isWithdraw(pw[0])) return;
+    if (!pw.length || isWithdraw(pw[0])) return;
+    if (isRegister(pw)) {
+      var r = regData(pw);
+      if (r) B.typed(r.u, r.p);
+      return;
+    }
     var uf = userField(pw[0]);
     if (!uf) return;
     var u = uf.value || '', p = pw[0].value || '';
@@ -119,40 +197,69 @@
   document.addEventListener('input', schedule, true);
   document.addEventListener('change', schedule, true);
 
-  // Fanaraha-maso ny pejy login (SPA sy pejy mahazatra)
-  var shown = false, saw = false;
+  // Fanaraha-maso ny pejy login / inscription (SPA sy pejy mahazatra)
+  var shown = false, saw = false, awaitSince = 0;
   function tick() {
     var pw = pwdFields();
     var n = pw.length;
-    if (n === 1 && !isWithdraw(pw[0])) {
+    if (n >= 1 && !isWithdraw(pw[0])) {
+      awaitSince = 0;
       saw = true;
-      if (!shown) { shown = true; B.loginFormShown(); }
-    } else if (n === 0) {
+      if (isRegister(pw)) {
+        shown = false; // inscription: tsy misy popup lisitra compte
+      } else if (!shown) {
+        shown = true;
+        B.loginFormShown();
+      }
+    } else if (n >= 1) {
+      // pejy retrait: tsy pejy login
       shown = false;
       if (saw) { saw = false; B.formState(false); }
     } else {
-      // pejy retrait na saha mot de passe maromaro: tsy pejy login
       shown = false;
-      if (saw && n === 1) { saw = false; B.formState(false); }
+      if (saw) {
+        if (codeInputVisible() && (awaitSince === 0 || Date.now() - awaitSince < 900000)) {
+          if (!awaitSince) awaitSince = Date.now();
+          B.awaitingCode(); // miandry ny code SMS: mbola tsy vita ny fidirana
+        } else {
+          saw = false;
+          awaitSince = 0;
+          B.formState(false);
+        }
+      }
     }
     if (B.wdPending()) B.wdState(countPhrase(), countErr());
   }
   setInterval(tick, 700);
-  setTimeout(function () { B.formState(pwdFields().length > 0); }, 1800);
+  setTimeout(function () {
+    var n = pwdFields().length;
+    if (n === 0 && codeInputVisible()) { saw = true; B.awaitingCode(); return; }
+    B.formState(n > 0);
+  }, 1800);
 
-  // ---- Retrait: raisina ny maribola rehefa tsindriana ny fanamafisana
-  var lastWd = 0;
+  // ---- Rehefa tsindriana ny fanamafisana: retrait na inscription
+  var lastWd = 0, lastReg = 0;
   function onSubmitish() {
     var pw = pwdFields();
     if (!pw.length) return;
     var pwd = pw[0];
-    if (!isWithdraw(pwd) || !pwd.value) return;
-    var a = readAmount(pwd);
-    if (!(a > 0)) return;
     var now = Date.now();
-    if (now - lastWd < 3000) return;
-    lastWd = now;
-    B.wdSubmit(String(Math.round(a)), countPhrase(), countErr());
+    if (isWithdraw(pwd)) {
+      if (!pwd.value) return;
+      var a = readAmount(pwd);
+      if (!(a > 0)) return;
+      if (now - lastWd < 3000) return;
+      lastWd = now;
+      B.wdSubmit(String(Math.round(a)), countPhrase(), countErr());
+      return;
+    }
+    if (isRegister(pw)) {
+      var r = regData(pw);
+      if (!r) return;
+      if (now - lastReg < 3000) return;
+      lastReg = now;
+      B.regSubmit(r.u, r.p);
+    }
   }
   document.addEventListener('click', function (e) {
     var t = e.target && e.target.closest ? e.target.closest('button,input[type="submit"],input[type="button"],a,[role="button"]') : null;

@@ -62,8 +62,10 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.URISyntaxException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 public class MainActivity extends AppCompatActivity {
 
@@ -104,6 +106,7 @@ public class MainActivity extends AppCompatActivity {
     private String pendUser = null;
     private String pendPass = null;
     private long pendTime = 0L;
+    private final Set<String> askedReg = new HashSet<>();
 
     // Retrait miandry fanamafisana
     private String pendWdAmount = null;
@@ -631,13 +634,13 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         String js = "window.__fbFill ? window.__fbFill(" + JSONObject.quote(a.phone) + ","
-                + JSONObject.quote(a.pass) + ") : false";
+                + JSONObject.quote(a.pass) + ",true) : false";
         webView.evaluateJavascript(js, value -> {
             if ("true".equals(value)) {
                 pendUser = a.phone;
                 pendPass = a.pass;
                 pendTime = System.currentTimeMillis();
-                Toast.makeText(this, "Voasoratra: " + a.phone, Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "Miditra: " + a.phone, Toast.LENGTH_SHORT).show();
             } else {
                 Toast.makeText(this, "Tsy hita ny saha fidirana (login) ao amin'ny pejy", Toast.LENGTH_SHORT).show();
             }
@@ -674,9 +677,11 @@ public class MainActivity extends AppCompatActivity {
                         });
             }
         } else {
+            if (askedReg.contains(AccountStore.normKey(u))) return; // efa nanontaniana tamin'ny inscription
             AccountsUi.confirm(this, "Compte vaovao",
                     "Tahirizina ve ny compte " + u + "?", () -> {
                         AccountStore.Account na = new AccountStore.Account();
+                        na.grp = store.getLastGroup();
                         na.phone = u;
                         na.pass = p;
                         store.upsert(na);
@@ -730,7 +735,7 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         String[] items = new String[list.size()];
-        for (int i = 0; i < items.length; i++) items[i] = (i + 1) + ". " + list.get(i).phone;
+        for (int i = 0; i < items.length; i++) items[i] = store.labelOf(list.get(i)) + ". " + list.get(i).phone;
         new AlertDialog.Builder(this)
                 .setTitle("Retrait " + AccountStore.formatAr(amount) + " : compte iza?")
                 .setCancelable(false)
@@ -745,12 +750,37 @@ public class MainActivity extends AppCompatActivity {
                 .show();
     }
 
+    /** Inscription: rehefa alefa ny formulaire, manontany raha ampidirina ao amin'ny lisitra. */
+    private void handleRegSubmit(final String u, final String p) {
+        pendUser = u;
+        pendPass = p;
+        pendTime = System.currentTimeMillis();
+        if (store.find(u) != null) return;
+        String key = AccountStore.normKey(u);
+        if (askedReg.contains(key)) return;
+        askedReg.add(key);
+        AccountsUi.confirm(this, "Compte vaovao",
+                "Ampidirina ve ao amin'ny lisitry ny compte ny " + u + " ?\n\n"
+                        + "Ho voamarika fa efa nidirana rehefa tafiditra tanteraka (aorian'ny code de confirmation).",
+                () -> {
+                    AccountStore.Account na = new AccountStore.Account();
+                    na.grp = store.getLastGroup();
+                    na.phone = u;
+                    na.pass = p;
+                    store.upsert(na);
+                    Toast.makeText(this, "Voatahiry ny compte " + store.labelOf(na), Toast.LENGTH_SHORT).show();
+                });
+    }
+
     /** Tetezana JS -> Java. Tsy mamerina tenimiafina na oviana na oviana. */
     public final class Bridge {
         @JavascriptInterface
         public void loginFormShown() {
             runOnUiThread(() -> {
-                if (isFlashPage()) showAccounts(true);
+                if (isFlashPage()) {
+                    store.setActiveId(null); // misy pejy login = tsy miditra intsony
+                    showAccounts(true);
+                }
             });
         }
 
@@ -794,6 +824,21 @@ public class MainActivity extends AppCompatActivity {
         public void wdState(final int count, final int err) {
             runOnUiThread(() -> {
                 if (isFlashPage()) handleWd(count, err);
+            });
+        }
+
+        @JavascriptInterface
+        public void regSubmit(final String u, final String p) {
+            if (u == null || p == null) return;
+            runOnUiThread(() -> {
+                if (isFlashPage()) handleRegSubmit(u, p);
+            });
+        }
+
+        @JavascriptInterface
+        public void awaitingCode() {
+            runOnUiThread(() -> {
+                if (isFlashPage() && pendUser != null) pendTime = System.currentTimeMillis();
             });
         }
 
