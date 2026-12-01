@@ -472,7 +472,7 @@ public class MainActivity extends AppCompatActivity {
                     req.setNotificationVisibility(
                             DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
                     if (Build.VERSION.SDK_INT >= 29) {
-                        req.setDestinationInExternalPublicDirectory(Environment.DIRECTORY_DOWNLOADS, fn);
+                        req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fn);
                     } else {
                         req.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, fn);
                     }
