@@ -117,6 +117,7 @@ public class MainActivity extends AppCompatActivity {
     private String pendWdAmount = null;
     private int pendWdBase = 0;
     private int pendWdErrBase = 0;
+    private String pendWdBaseCode = "";
     private volatile long pendWdTime = 0L;
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -282,6 +283,10 @@ public class MainActivity extends AppCompatActivity {
         cm.setAcceptThirdPartyCookies(webView, true);
 
         webView.setBackgroundColor(0xFF000000);
+        if (Build.VERSION.SDK_INT >= 26) {
+            // tsy hisy "Enregistrer mot de passe dans Google ?" (ny compte manager no mitahiry)
+            webView.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        }
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
         webView.addJavascriptInterface(new Bridge(), "FlashBridge");
 
@@ -778,7 +783,7 @@ public class MainActivity extends AppCompatActivity {
         pendWdTime = 0L;
     }
 
-    private void handleWd(int count, int err) {
+    private void handleWd(int count, int err, String code) {
         if (pendWdAmount == null) return;
         if (System.currentTimeMillis() - pendWdTime > WD_TTL_MS) {
             clearWd();
@@ -788,28 +793,30 @@ public class MainActivity extends AppCompatActivity {
             clearWd();
             return;
         }
-        if (count > pendWdBase) { // "en cours de traitement" vaovao: valide
+        boolean newCode = code != null && !code.isEmpty() && !code.equals(pendWdBaseCode);
+        if (count > pendWdBase || newCode) { // "Demande de paiement" / code vaovao: valide
             String s = pendWdAmount;
             clearWd();
             try {
                 long amt = Math.round(Double.parseDouble(s));
-                if (amt > 0) recordWithdrawal(amt);
+                if (amt > 0) recordWithdrawal(amt, newCode ? code : "");
             } catch (NumberFormatException ignored) {
             }
         }
     }
 
-    private void recordWithdrawal(final long amount) {
+    private void recordWithdrawal(final long amount, final String code) {
+        if (store.hasCode(code)) return; // efa voatahiry io code io
         AccountStore.Account a = store.findById(store.getActiveId());
         if (a != null) {
-            store.addWithdrawal(a, amount);
+            store.addWithdrawal(a, amount, code);
             Toast.makeText(this, "Retrait " + AccountStore.formatAr(amount) + " \u2022 " + a.phone,
                     Toast.LENGTH_LONG).show();
             return;
         }
         final List<AccountStore.Account> list = store.list();
         if (list.isEmpty()) {
-            store.addWithdrawal(null, amount);
+            store.addWithdrawal(null, amount, code);
             Toast.makeText(this, "Retrait " + AccountStore.formatAr(amount) + " voatahiry", Toast.LENGTH_LONG).show();
             return;
         }
@@ -821,11 +828,11 @@ public class MainActivity extends AppCompatActivity {
                 .setItems(items, (d, which) -> {
                     AccountStore.Account sel = list.get(which);
                     store.setActiveId(sel.id);
-                    store.addWithdrawal(sel, amount);
+                    store.addWithdrawal(sel, amount, code);
                     Toast.makeText(this, "Retrait " + AccountStore.formatAr(amount) + " \u2022 " + sel.phone,
                             Toast.LENGTH_LONG).show();
                 })
-                .setNegativeButton("Tsy fantatra", (d, w) -> store.addWithdrawal(null, amount))
+                .setNegativeButton("Tsy fantatra", (d, w) -> store.addWithdrawal(null, amount, code))
                 .show();
     }
 
@@ -885,12 +892,13 @@ public class MainActivity extends AppCompatActivity {
         }
 
         @JavascriptInterface
-        public void wdSubmit(final String amount, final int base, final int errBase) {
+        public void wdSubmit(final String amount, final int base, final int errBase, final String baseCode) {
             runOnUiThread(() -> {
                 if (!isFlashPage()) return;
                 pendWdAmount = amount;
                 pendWdBase = base;
                 pendWdErrBase = errBase;
+                pendWdBaseCode = baseCode == null ? "" : baseCode;
                 pendWdTime = System.currentTimeMillis();
             });
         }
@@ -902,9 +910,9 @@ public class MainActivity extends AppCompatActivity {
         }
 
         @JavascriptInterface
-        public void wdState(final int count, final int err) {
+        public void wdState(final int count, final int err, final String code) {
             runOnUiThread(() -> {
-                if (isFlashPage()) handleWd(count, err);
+                if (isFlashPage()) handleWd(count, err, code);
             });
         }
 

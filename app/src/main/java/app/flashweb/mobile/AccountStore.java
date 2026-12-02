@@ -38,6 +38,7 @@ final class AccountStore {
         long amount;
         String accId = "";
         String phone = "";
+        String code = "";  // code transaction (ohatra 2311999829)
     }
 
     private static final String KEY = "list";
@@ -385,8 +386,21 @@ final class AccountStore {
 
     // ---------------------------------------------------------------- Retrait
 
+    synchronized boolean hasCode(String code) {
+        if (code == null || code.isEmpty()) return false;
+        for (Withdrawal w : withdrawals) {
+            if (code.equals(w.code)) return true;
+        }
+        return false;
+    }
+
     synchronized void addWithdrawal(Account a, long amount) {
+        addWithdrawal(a, amount, "");
+    }
+
+    synchronized void addWithdrawal(Account a, long amount, String code) {
         Withdrawal w = new Withdrawal();
+        w.code = code == null ? "" : code;
         w.ts = System.currentTimeMillis();
         w.day = today();
         w.amount = amount;
@@ -442,6 +456,7 @@ final class AccountStore {
                 o.put("amount", w.amount);
                 o.put("accId", w.accId);
                 o.put("phone", w.phone);
+                o.put("code", w.code);
                 arr.put(o);
             }
             sp.edit().putString(KEY_WD, arr.toString()).apply();
@@ -486,6 +501,7 @@ final class AccountStore {
                 w.amount = o.optLong("amount", 0L);
                 w.accId = o.optString("accId", "");
                 w.phone = o.optString("phone", "");
+                w.code = o.optString("code", "");
                 withdrawals.add(w);
             }
         } catch (Exception ignored) {
