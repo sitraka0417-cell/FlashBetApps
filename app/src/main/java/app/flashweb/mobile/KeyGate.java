@@ -1,6 +1,7 @@
 package app.flashweb.mobile;
 
 import android.content.Context;
+import android.os.Build;
 import android.provider.Settings;
 
 import org.json.JSONArray;
@@ -125,6 +126,14 @@ final class KeyGate {
         }
     }
 
+    /** Mombamomba ny appareil (tsy misy angona manokana) ho an'ny AdminFlashBet. */
+    private static String deviceInfo() {
+        String model = (Build.MANUFACTURER == null ? "" : Build.MANUFACTURER) + " " + (Build.MODEL == null ? "" : Build.MODEL);
+        return "Modèle: " + model.trim()
+                + "\nAndroid: " + Build.VERSION.RELEASE + " (SDK " + Build.VERSION.SDK_INT + ")"
+                + "\nApp: " + BuildConfig.VERSION_NAME;
+    }
+
     private static String prefix(int keyId) {
         return String.format(Locale.US, "KEY-%03d DEV-", keyId);
     }
@@ -165,7 +174,7 @@ final class KeyGate {
             if (owner == null) {
                 JSONObject body = new JSONObject();
                 body.put("title", prefix(id) + dev);
-                body.put("body", "Activation");
+                body.put("body", deviceInfo());
                 http("POST", "https://api.github.com/repos/" + BuildConfig.GH_REPO + "/issues", body.toString());
                 owner = firstOwner(id); // averina jerena raha nisy appareil hafa nanao miaraka
             }
