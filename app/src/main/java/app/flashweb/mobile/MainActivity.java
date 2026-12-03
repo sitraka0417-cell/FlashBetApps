@@ -578,11 +578,15 @@ public class MainActivity extends AppCompatActivity {
     private boolean isOnline() {
         try {
             ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
-            Network n = cm.getActiveNetwork();
-            if (n == null) return false;
-            NetworkCapabilities c = cm.getNetworkCapabilities(n);
-            return c != null && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
-        } catch (Exception e) {
+            if (Build.VERSION.SDK_INT >= 23) {
+                Network n = cm.getActiveNetwork();
+                if (n == null) return false;
+                NetworkCapabilities c = cm.getNetworkCapabilities(n);
+                return c != null && c.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+            }
+            android.net.NetworkInfo ni = cm.getActiveNetworkInfo();
+            return ni != null && ni.isConnected();
+        } catch (Throwable e) {
             return true;
         }
     }
@@ -598,8 +602,13 @@ public class MainActivity extends AppCompatActivity {
                     });
                 }
             };
-            cm.registerDefaultNetworkCallback(netCallback);
-        } catch (Exception e) {
+            if (Build.VERSION.SDK_INT >= 24) {
+                cm.registerDefaultNetworkCallback(netCallback);
+            } else {
+                cm.registerNetworkCallback(new android.net.NetworkRequest.Builder()
+                        .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(), netCallback);
+            }
+        } catch (Throwable e) {
             netCallback = null;
         }
     }

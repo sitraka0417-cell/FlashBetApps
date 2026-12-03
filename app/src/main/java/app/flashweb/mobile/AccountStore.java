@@ -58,7 +58,7 @@ final class AccountStore {
                     ctx, "flash_accounts", mk,
                     EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
                     EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM);
-        } catch (Exception e) {
+        } catch (Throwable e) {
             p = ctx.getSharedPreferences("flash_accounts_fallback", Context.MODE_PRIVATE);
         }
         sp = p;
