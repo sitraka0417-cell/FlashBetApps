@@ -123,7 +123,9 @@ final class AccountsUi {
         root.setOrientation(LinearLayout.VERTICAL);
         ScrollView scroll = new ScrollView(act);
         scroll.addView(root);
-        int h = Math.round(act.getResources().getDisplayMetrics().heightPixels * 0.5f);
+        // Haavon'ny lisitra: mifanaraka amin'ny haben'ny efijery (finday kely: mihena mba ho hita ny bokotra ambany)
+        int screenH = act.getResources().getDisplayMetrics().heightPixels;
+        int h = Math.max(dp(act, 110), Math.min(Math.round(screenH * 0.5f), screenH - dp(act, 380)));
         box.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h));
 
         // Totale retrait androany (compte rehetra, anisan'ny efa voafafa)
@@ -154,9 +156,12 @@ final class AccountsUi {
         actions.addView(btnClose, actionLp(act, 1f));
         box.addView(actions);
 
+        // Raha mbola lava loatra ny votoatra amin'ny efijery kely dia azo ilahatra (scroll) manontolo
+        ScrollView outer = new ScrollView(act);
+        outer.addView(box);
         final AlertDialog dialog = new AlertDialog.Builder(act)
                 .setTitle(title)
-                .setView(box)
+                .setView(outer)
                 .create();
 
         refresh[0] = new Runnable() {
@@ -845,7 +850,8 @@ final class AccountsUi {
         ScrollView sv = new ScrollView(act);
         sv.addView(content);
         LinearLayout.LayoutParams svp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(act, 300));
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Math.min(dp(act, 300), Math.round(act.getResources().getDisplayMetrics().heightPixels * 0.4f)));
         svp.setMargins(0, dp(act, 10), 0, 0);
         box.addView(sv, svp);
 
