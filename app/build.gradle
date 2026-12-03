@@ -17,7 +17,7 @@ android {
 
     defaultConfig {
         applicationId 'app.flashweb.mobile'
-        minSdk 24
+        minSdk 21
         targetSdk 34
         versionCode appVersionCode
         versionName "1.${appVersionCode}"
