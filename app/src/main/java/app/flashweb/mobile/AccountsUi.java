@@ -132,7 +132,7 @@ final class AccountsUi {
         scroll.addView(root);
         // Haavon'ny lisitra: mifanaraka amin'ny haben'ny efijery (finday kely: mihena mba ho hita ny bokotra ambany)
         int screenH = act.getResources().getDisplayMetrics().heightPixels;
-        int h = Math.max(dp(act, 110), Math.min(Math.round(screenH * 0.5f), screenH - dp(act, 400)));
+        int h = Math.max(dp(act, 110), Math.min(Math.round(screenH * 0.5f), screenH - dp(act, 420)));
         box.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h));
 
         // Totale retrait androany (compte rehetra, anisan'ny efa voafafa)
@@ -143,15 +143,33 @@ final class AccountsUi {
         total.setPadding(dp(act, 8), dp(act, 8), dp(act, 8), dp(act, 8));
         box.addView(total);
 
-        // Lien directe hizarana ny app
-        TextView share = new TextView(act);
-        share.setText("\u2197 Zarao ny app (lien directe)");
-        share.setTextColor(CYAN);
-        share.setTextSize(14);
-        share.setTypeface(null, Typeface.BOLD);
-        share.setPadding(dp(act, 8), dp(act, 4), dp(act, 8), dp(act, 10));
-        share.setOnClickListener(x -> shareApp(act));
-        box.addView(share);
+        // Sous-total retrait androany isaky ny lisitra (sokajy)
+        final TextView subTotals = new TextView(act);
+        subTotals.setTextColor(0xFFFFCC80);
+        subTotals.setTextSize(13);
+        subTotals.setPadding(dp(act, 8), 0, dp(act, 8), dp(act, 6));
+        box.addView(subTotals);
+
+        // Averina amin'ny laoniny ny loko rehetra ao amin'ny lisitra voafidy (tsy ny lisitra hafa)
+        TextView resetColors = new TextView(act);
+        resetColors.setText("\u21BA Averina amin'ny laoniny ny loko (lisitra voafidy)");
+        resetColors.setTextColor(CYAN);
+        resetColors.setTextSize(14);
+        resetColors.setTypeface(null, Typeface.BOLD);
+        resetColors.setPadding(dp(act, 8), dp(act, 4), dp(act, 8), dp(act, 10));
+        resetColors.setOnClickListener(x -> {
+            final int g = grp[0];
+            confirm(act, "Averina ny loko?",
+                    "Hiverina ho par d\u00E9faut ny loko rehetra ao amin'ny lisitra " + store.sample(g)
+                            + " (io lisitra io ihany).",
+                    () -> {
+                        int n = store.resetColors(g);
+                        Toast.makeText(act, n > 0 ? n + " compte voavaha" : "Tsy misy loko novana",
+                                Toast.LENGTH_SHORT).show();
+                        refresh[0].run();
+                    });
+        });
+        box.addView(resetColors);
 
         LinearLayout actions = new LinearLayout(act);
         actions.setOrientation(LinearLayout.HORIZONTAL);
@@ -217,8 +235,7 @@ final class AccountsUi {
                     List<AccountStore.Account> gl = store.listGroup(i);
                     int on = 0;
                     for (AccountStore.Account a : gl) if (store.todayCount(a) > 0) on++;
-                    chips.get(i).setText(store.sample(i) + "\n" + on + "/" + gl.size() + "\n"
-                            + AccountStore.formatAr(store.groupTodayTotal(i)).replace(" Ar", ""));
+                    chips.get(i).setText(store.sample(i) + "\n" + on + "/" + gl.size());
                     GradientDrawable bg = new GradientDrawable();
                     bg.setCornerRadius(dp(act, 10));
                     bg.setColor(i == grp[0] ? ACCENT : 0x33FFFFFF);
@@ -265,6 +282,13 @@ final class AccountsUi {
                     root.addView(buildRow(act, store, a, dialog, onPick, refresh[0], organize[0]));
                 }
                 total.setText("Totale retrait androany: " + AccountStore.formatAr(store.todayTotal(null)));
+                StringBuilder sbt = new StringBuilder("Isaky ny lisitra: ");
+                for (int g = 0; g < store.groupCount(); g++) {
+                    if (g > 0) sbt.append("  \u2022  ");
+                    sbt.append(store.sample(g)).append(" = ")
+                            .append(AccountStore.formatAr(store.groupTodayTotal(g)));
+                }
+                subTotals.setText(sbt.toString());
             }
         };
 

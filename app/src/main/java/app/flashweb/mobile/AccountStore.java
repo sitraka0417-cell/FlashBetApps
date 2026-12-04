@@ -442,6 +442,19 @@ final class AccountStore {
         return sum;
     }
 
+    /** Averina ho par défaut ny loko rehetra ao amin'ny lisitra (sokajy) iray. Mamerina ny isan'ny compte novana. */
+    synchronized int resetColors(int g) {
+        int n = 0;
+        for (Account a : accounts) {
+            if (a.grp == g && a.color != 0) {
+                a.color = 0;
+                n++;
+            }
+        }
+        if (n > 0) save();
+        return n;
+    }
+
     synchronized void setColor(String id, int color) {
         for (Account a : accounts) {
             if (a.id.equals(id)) {
