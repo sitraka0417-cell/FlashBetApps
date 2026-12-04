@@ -139,14 +139,14 @@ final class AccountsUi {
         final TextView total = new TextView(act);
         total.setTextColor(ORANGE);
         total.setTextSize(15);
-        total.setTypeface(null, Typeface.BOLD);
+        total.setTypeface(null, Typeface.NORMAL);
         total.setPadding(dp(act, 8), dp(act, 8), dp(act, 8), dp(act, 8));
         box.addView(total);
 
         // Sous-total retrait androany isaky ny lisitra (sokajy)
         final TextView subTotals = new TextView(act);
-        subTotals.setTextColor(0xFFFFCC80);
-        subTotals.setTextSize(13);
+        subTotals.setTextColor(0xFF80DEEA);
+        subTotals.setTextSize(14);
         subTotals.setPadding(dp(act, 8), 0, dp(act, 8), dp(act, 6));
         box.addView(subTotals);
 
@@ -281,9 +281,9 @@ final class AccountsUi {
                 for (AccountStore.Account a : rows) {
                     root.addView(buildRow(act, store, a, dialog, onPick, refresh[0], organize[0]));
                 }
-                total.setText("Totale retrait androany: " + AccountStore.formatAr(store.todayTotal(null)));
-                subTotals.setText("Lisitra " + store.sample(grp[0]) + ": "
-                        + AccountStore.formatAr(store.groupTodayTotal(grp[0])));
+                total.setText(labelAmount("Totale retrait androany: ", AccountStore.formatAr(store.todayTotal(null)), 1.3f));
+                subTotals.setText(labelAmount("Lisitra " + store.sample(grp[0]) + ": ",
+                        AccountStore.formatAr(store.groupTodayTotal(grp[0])), 1.3f));
             }
         };
 
@@ -779,6 +779,18 @@ final class AccountsUi {
         } catch (Exception e) {
             return key;
         }
+    }
+
+    /** Soratra mahazatra + montant gras sy lehibe kokoa. */
+    private static CharSequence labelAmount(String label, String amount, float scale) {
+        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(label);
+        int st = sb.length();
+        sb.append(amount);
+        sb.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), st, sb.length(),
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        sb.setSpan(new android.text.style.RelativeSizeSpan(scale), st, sb.length(),
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return sb;
     }
 
     private static CharSequence dot(String text, int color) {
