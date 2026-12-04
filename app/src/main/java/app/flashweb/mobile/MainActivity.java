@@ -75,6 +75,8 @@ public class MainActivity extends AppCompatActivity {
 
     private static final long PENDING_TTL_MS = 120_000L;
     private static final long WD_TTL_MS = 90_000L;
+    // Raha tsy misy code: tsy valide afa-tsy raha mijanona ho hita ny soratra "demande de paiement" tsy misy erreur mandritra izao
+    private static final long WD_CONFIRM_MS = 3_000L;
 
     private WebView webView;
     private SwipeRefreshLayout swipe;
@@ -119,6 +121,7 @@ public class MainActivity extends AppCompatActivity {
     private int pendWdErrBase = 0;
     private String pendWdBaseCode = "";
     private volatile long pendWdTime = 0L;
+    private long pendWdSeenAt = 0L;
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -790,6 +793,7 @@ public class MainActivity extends AppCompatActivity {
     private void clearWd() {
         pendWdAmount = null;
         pendWdTime = 0L;
+        pendWdSeenAt = 0L;
     }
 
     private void handleWd(int count, int err, String code) {
@@ -803,7 +807,21 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         boolean newCode = code != null && !code.isEmpty() && !code.equals(pendWdBaseCode);
-        if (count > pendWdBase || newCode) { // "Demande de paiement" / code vaovao: valide
+        boolean confirmed = newCode; // code transaction vaovao = voamarina tanteraka
+        if (!confirmed) {
+            if (count > pendWdBase) {
+                // soratra "en cours de traitement" / "demande de paiement": mety ho miandry fotsiny (loading) dia misy erreur aorian'izay
+                long now = System.currentTimeMillis();
+                if (pendWdSeenAt == 0L) {
+                    pendWdSeenAt = now;
+                    return;
+                }
+                confirmed = now - pendWdSeenAt >= WD_CONFIRM_MS;
+            } else {
+                pendWdSeenAt = 0L; // nanjavona ny soratra: mbola tsy vita
+            }
+        }
+        if (confirmed) {
             String s = pendWdAmount;
             clearWd();
             try {
@@ -818,8 +836,9 @@ public class MainActivity extends AppCompatActivity {
         if (store.hasCode(code)) return; // efa voatahiry io code io
         AccountStore.Account a = store.findById(store.getActiveId());
         if (a != null) {
-            store.addWithdrawal(a, amount, code);
-            Toast.makeText(this, "Retrait " + AccountStore.formatAr(amount) + " \u2022 " + a.phone,
+            boolean rep = store.addWithdrawal(a, amount, code);
+            Toast.makeText(this, "Retrait " + AccountStore.formatAr(amount) + " \u2022 " + a.phone
+                    + (rep ? " (nosoloina ny retrait tsy nahomby teo aloha)" : ""),
                     Toast.LENGTH_LONG).show();
             return;
         }
@@ -837,8 +856,9 @@ public class MainActivity extends AppCompatActivity {
                 .setItems(items, (d, which) -> {
                     AccountStore.Account sel = list.get(which);
                     store.setActiveId(sel.id);
-                    store.addWithdrawal(sel, amount, code);
-                    Toast.makeText(this, "Retrait " + AccountStore.formatAr(amount) + " \u2022 " + sel.phone,
+                    boolean rep = store.addWithdrawal(sel, amount, code);
+                    Toast.makeText(this, "Retrait " + AccountStore.formatAr(amount) + " \u2022 " + sel.phone
+                            + (rep ? " (nosoloina ny retrait tsy nahomby teo aloha)" : ""),
                             Toast.LENGTH_LONG).show();
                 })
                 .setNegativeButton("Tsy fantatra", (d, w) -> store.addWithdrawal(null, amount, code))
@@ -908,7 +928,20 @@ public class MainActivity extends AppCompatActivity {
                 pendWdBase = base;
                 pendWdErrBase = errBase;
                 pendWdBaseCode = baseCode == null ? "" : baseCode;
+                pendWdSeenAt = 0L;
                 pendWdTime = System.currentTimeMillis();
+            });
+        }
+
+        /** Rehefa voasoratra ny montant: ny app no mameno ny mot de passe an'ny compte miditra (tsy mamerina azy any amin'ny JS). */
+        @JavascriptInterface
+        public void wdPwdWanted() {
+            runOnUiThread(() -> {
+                if (!isFlashPage()) return;
+                AccountStore.Account a = store.findById(store.getActiveId());
+                if (a == null || a.pass == null || a.pass.isEmpty()) return;
+                webView.evaluateJavascript("window.__fbSetPwd ? window.__fbSetPwd("
+                        + JSONObject.quote(a.pass) + ") : false", null);
             });
         }
 

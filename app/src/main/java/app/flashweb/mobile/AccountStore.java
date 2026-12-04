@@ -30,6 +30,7 @@ final class AccountStore {
         int count = 0;     // isan'ny fidirana tamin'io andro io
         int grp = 0;       // lisitra: 0 = 1,2,3  ; 1 = 1',2',3'  ; 2 = 1",2",3" ; 3+ = nampiana
         String name = "";  // anarana (tsy tsy maintsy)
+        int color = 0;     // loko hanamarihana: 0 = par défaut, 1 = violet, 2 = jaune
     }
 
     static final class Withdrawal {
@@ -398,7 +399,24 @@ final class AccountStore {
         addWithdrawal(a, amount, "");
     }
 
-    synchronized void addWithdrawal(Account a, long amount, String code) {
+    /** Mamerina true raha nosoloina retrait teo aloha (tsy nahomby) voasoratra tsy misy code. */
+    synchronized boolean addWithdrawal(Account a, long amount, String code) {
+        boolean replaced = false;
+        String accId = a != null ? a.id : "";
+        long now = System.currentTimeMillis();
+        if (code != null && !code.isEmpty()) {
+            // Retrait teo aloha tsy misy code, mitovy compte sy montant, tao anatin'ny 15 minitra:
+            // matetika tsy nahomby izany, ka soloina fa tsy ampiana indroa.
+            for (int i = withdrawals.size() - 1; i >= 0; i--) {
+                Withdrawal o = withdrawals.get(i);
+                if (o.code.isEmpty() && o.amount == amount && o.accId.equals(accId)
+                        && now - o.ts <= 15 * 60 * 1000L) {
+                    withdrawals.remove(i);
+                    replaced = true;
+                    break;
+                }
+            }
+        }
         Withdrawal w = new Withdrawal();
         w.code = code == null ? "" : code;
         w.ts = System.currentTimeMillis();
@@ -408,6 +426,30 @@ final class AccountStore {
         w.phone = a != null ? a.phone : "?";
         withdrawals.add(w);
         saveWd();
+        return replaced;
+    }
+
+    synchronized void deleteWithdrawal(Withdrawal w) {
+        if (withdrawals.remove(w)) saveWd();
+    }
+
+    /** Totale retrait androany an'ny compte rehetra ao amin'ny lisitra (sokajy) iray. */
+    synchronized long groupTodayTotal(int g) {
+        long sum = 0;
+        for (Account a : accounts) {
+            if (a.grp == g) sum += todayTotal(a.id);
+        }
+        return sum;
+    }
+
+    synchronized void setColor(String id, int color) {
+        for (Account a : accounts) {
+            if (a.id.equals(id)) {
+                a.color = color;
+                save();
+                return;
+            }
+        }
     }
 
     /** accId = null => totale rehetra androany. */
@@ -439,6 +481,7 @@ final class AccountStore {
                 o.put("count", a.count);
                 o.put("grp", a.grp);
                 o.put("name", a.name);
+                o.put("color", a.color);
                 arr.put(o);
             }
             sp.edit().putString(KEY, arr.toString()).apply();
@@ -481,6 +524,8 @@ final class AccountStore {
                 a.grp = o.optInt("grp", 0);
                 if (a.grp < 0 || a.grp >= suffixes.size()) a.grp = 0;
                 a.name = o.optString("name", "");
+                a.color = o.optInt("color", 0);
+                if (a.color < 0 || a.color > 2) a.color = 0;
                 accounts.add(a);
             }
         } catch (Exception ignored) {

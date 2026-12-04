@@ -42,6 +42,13 @@ final class AccountsUi {
     private static final int ORANGE = 0xFFFFB300;
     private static final int GRAY = 0xFF9E9E9E;
     private static final int CYAN = 0xFF00BCD4;
+    private static final int VIOLET = 0xFFAB47BC;
+    private static final int YELLOW = 0xFFFFD600;
+
+    /** Loko hanamarihana compte: 0 = par défaut, 1 = violet, 2 = jaune. */
+    private static int colorOf(int c) {
+        return c == 1 ? VIOLET : (c == 2 ? YELLOW : 0);
+    }
 
     private AccountsUi() {
     }
@@ -125,7 +132,7 @@ final class AccountsUi {
         scroll.addView(root);
         // Haavon'ny lisitra: mifanaraka amin'ny haben'ny efijery (finday kely: mihena mba ho hita ny bokotra ambany)
         int screenH = act.getResources().getDisplayMetrics().heightPixels;
-        int h = Math.max(dp(act, 110), Math.min(Math.round(screenH * 0.5f), screenH - dp(act, 380)));
+        int h = Math.max(dp(act, 110), Math.min(Math.round(screenH * 0.5f), screenH - dp(act, 400)));
         box.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h));
 
         // Totale retrait androany (compte rehetra, anisan'ny efa voafafa)
@@ -210,7 +217,8 @@ final class AccountsUi {
                     List<AccountStore.Account> gl = store.listGroup(i);
                     int on = 0;
                     for (AccountStore.Account a : gl) if (store.todayCount(a) > 0) on++;
-                    chips.get(i).setText(store.sample(i) + "\n" + on + "/" + gl.size());
+                    chips.get(i).setText(store.sample(i) + "\n" + on + "/" + gl.size() + "\n"
+                            + AccountStore.formatAr(store.groupTodayTotal(i)).replace(" Ar", ""));
                     GradientDrawable bg = new GradientDrawable();
                     bg.setCornerRadius(dp(act, 10));
                     bg.setColor(i == grp[0] ? ACCENT : 0x33FFFFFF);
@@ -282,7 +290,7 @@ final class AccountsUi {
                 onPick.pick(acc);
             }
         }));
-        btnReport.setOnClickListener(x -> showReport(act, store));
+        btnReport.setOnClickListener(x -> showReport(act, store, () -> refresh[0].run()));
         btnClose.setOnClickListener(x -> dialog.dismiss());
         dialog.setOnDismissListener(d -> {
             if (onDismiss != null) onDismiss.run();
@@ -450,9 +458,28 @@ final class AccountsUi {
             ab.setColor(0x2200BCD4);
             ab.setCornerRadius(dp(act, 8));
             row.setBackground(ab);
+        } else if (a.color != 0) {
+            GradientDrawable cb = new GradientDrawable();
+            cb.setColor((colorOf(a.color) & 0x00FFFFFF) | 0x33000000);
+            cb.setCornerRadius(dp(act, 8));
+            row.setBackground(cb);
         }
+        // Tsindrio ela: hisafidy loko hanamarihana
+        row.setOnLongClickListener(x -> {
+            showColorMenu(act, store, a, refresh);
+            return true;
+        });
         int today = store.todayCount(a);
         long wdToday = store.todayTotal(a.id);
+
+        if (a.color != 0) {
+            View bar = new View(act);
+            bar.setBackgroundColor(colorOf(a.color));
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(
+                    dp(act, 5), ViewGroup.LayoutParams.MATCH_PARENT);
+            blp.setMargins(0, 0, dp(act, 6), 0);
+            row.addView(bar, blp);
+        }
 
         // Laharana (tsindrio = ampifamadihana / afindra)
         TextView num = new TextView(act);
@@ -735,7 +762,58 @@ final class AccountsUi {
         }
     }
 
-    static void showReport(final Activity act, final AccountStore store) {
+    private static CharSequence dot(String text, int color) {
+        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder("\u25CF ");
+        sb.setSpan(new android.text.style.ForegroundColorSpan(color), 0, 1,
+                android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        sb.append(text);
+        return sb;
+    }
+
+    private static void showColorMenu(final Activity act, final AccountStore store,
+                                      final AccountStore.Account a, final Runnable refresh) {
+        CharSequence[] items = {dot("Loko par d\u00E9faut", GRAY), dot("Violet", VIOLET), dot("Jaune", YELLOW)};
+        new AlertDialog.Builder(act)
+                .setTitle("Loko: " + store.labelOf(a) + " \u2022 " + a.phone)
+                .setItems(items, (d, which) -> {
+                    store.setColor(a.id, which);
+                    refresh.run();
+                })
+                .setNegativeButton("Akatona", null)
+                .show();
+    }
+
+    /** Retrait tsirairay amin'ny vanim-potoana iray: tsindrio iray dia azo fafana (raha diso ny voasoratra). */
+    private static void showWithdrawalList(final Activity act, final AccountStore store, int mode, String key,
+                                           final Runnable onChange) {
+        final List<AccountStore.Withdrawal> items = new java.util.ArrayList<>();
+        for (AccountStore.Withdrawal w : store.withdrawals()) {
+            if (periodKey(w.ts, mode).equals(key)) items.add(w);
+        }
+        if (items.isEmpty()) return;
+        Collections.reverse(items);
+        final SimpleDateFormat tf = new SimpleDateFormat("dd/MM HH:mm", Locale.US);
+        final CharSequence[] labels = new CharSequence[items.size()];
+        for (int i = 0; i < labels.length; i++) {
+            AccountStore.Withdrawal w = items.get(i);
+            AccountStore.Account ac = store.findById(w.accId);
+            String who = ac != null ? store.labelOf(ac) + ". " + ac.phone
+                    : (w.phone == null || w.phone.isEmpty() ? "?" : w.phone);
+            labels[i] = tf.format(new java.util.Date(w.ts)) + " \u2022 " + who + "\n"
+                    + AccountStore.formatAr(w.amount) + (w.code.isEmpty() ? "  (tsy misy code)" : "  #" + w.code);
+        }
+        new AlertDialog.Builder(act)
+                .setTitle(periodLabel(key, mode) + " \u2022 tsindrio iray hamafa")
+                .setItems(labels, (d, which) -> confirm(act, "Fafana ve ity retrait ity?",
+                        labels[which].toString(), () -> {
+                            store.deleteWithdrawal(items.get(which));
+                            onChange.run();
+                        }))
+                .setNegativeButton("Akatona", null)
+                .show();
+    }
+
+    static void showReport(final Activity act, final AccountStore store, final Runnable onClose) {
         final LinearLayout box = new LinearLayout(act);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(act, 16), dp(act, 8), dp(act, 16), dp(act, 4));
@@ -795,6 +873,9 @@ final class AccountsUi {
                     r.setOrientation(LinearLayout.HORIZONTAL);
                     r.setGravity(Gravity.CENTER_VERTICAL);
                     r.setPadding(0, dp(act, 9), 0, dp(act, 9));
+                    final String pkey = e.getKey();
+                    final int pmode = mode[0];
+                    r.setOnClickListener(x -> showWithdrawalList(act, store, pmode, pkey, () -> render[0].run()));
                     TextView l = new TextView(act);
                     l.setText(periodLabel(e.getKey(), mode[0]));
                     l.setTextColor(Color.WHITE);
@@ -860,6 +941,9 @@ final class AccountsUi {
                 .setTitle("\uD83D\uDCCA Tatitra retrait")
                 .setView(box)
                 .setPositiveButton("Akatona", null)
+                .setOnDismissListener(d -> {
+                    if (onClose != null) onClose.run();
+                })
                 .show();
     }
 }

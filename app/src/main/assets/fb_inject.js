@@ -80,7 +80,7 @@
   var HINT = /montant|amount|maribola|somme|retrait|withdraw|retirer/i;
   var PHRASE = /en\s+cours\s+de\s+traitement|demande\s+de\s+paiement|notification\s+de\s+paiement/gi;
   var CODE_RE = /votre\s+code\s+est\s*:?\s*(\d{6,})/i;
-  var ERR = /erreur|incorrect|invalide|insuffisant|échec|echec|refus|interdit|impossible/gi;
+  var ERR = /erreur|erron[ée]|incorrect|invalide|non\s+valide|insuffisant|pas\s+assez|mauvais|indisponible|[ée]chou[ée]|[ée]chec|refus|interdit|impossible|tsy\s+ampy|tsy\s+mety|tsy\s+nahomby|\bdiso\b/gi;
   var REG_URL = /inscription|register|signup|sign-up|creer|cr[ée]er|nouveau-compte/i;
   var CODE_HINT = /otp|sms|confirm|v[ée]rif|code\s*(de|d')|code.*(re[cç]u|envoy)/i;
   var SUBMIT_TXT = /connect|connex|login|log in|sign in|se connecter|miditra|midira|entrer|valider|soumettre|envoyer/i;
@@ -254,6 +254,25 @@
   document.addEventListener('input', schedule, true);
   document.addEventListener('change', schedule, true);
 
+  // Retrait: rehefa voasoratra ny montant dia asaina ny app hameno ny mot de passe (indray mandeha isaky ny montant)
+  var pwdAskedFor = 0;
+  function maybeFillPwd(pwd) {
+    var a = readAmount(pwd);
+    if (!(a > 0)) { pwdAskedFor = 0; return; }
+    if (pwd.value) return;
+    if (pwdAskedFor === a) return;
+    pwdAskedFor = a;
+    B.wdPwdWanted();
+  }
+  window.__fbSetPwd = function (p) {
+    var pw = pwdFields();
+    if (!pw.length) return false;
+    var pwd = pw[0];
+    if (!isWithdraw(pwd) || pwd.value) return false;
+    setVal(pwd, p);
+    return true;
+  };
+
   // Fanaraha-maso ny pejy login / inscription (SPA sy pejy mahazatra)
   var shown = false, saw = false, awaitSince = 0;
   function tick() {
@@ -272,8 +291,10 @@
       // pejy retrait: tsy pejy login
       shown = false;
       if (saw) { saw = false; B.formState(false); }
+      maybeFillPwd(pw[0]);
     } else {
       shown = false;
+      pwdAskedFor = 0;
       if (saw) {
         if (codeInputVisible() && (awaitSince === 0 || Date.now() - awaitSince < 900000)) {
           if (!awaitSince) awaitSince = Date.now();
@@ -297,10 +318,23 @@
 
   // ---- Rehefa tsindriana ny fanamafisana: retrait na inscription
   var lastWd = 0, lastReg = 0;
-  function onSubmitish() {
+  // Ny bokotra "oeil" (asehoy/afeno ny mot de passe) dia tsy fanamafisana
+  var TOGGLE_RE = /eye|oeil|toggle.?(pass|pwd|vis)|visib|afficher|masquer|show.?(pass|pwd)|hide.?(pass|pwd)/i;
+  function isToggle(t, pwd) {
+    try {
+      var w = pwd.parentElement;
+      if (w && w.contains(t)) return true;
+      var cn = t.className;
+      if (cn && cn.baseVal !== undefined) cn = cn.baseVal;
+      var s = (cn || '') + ' ' + (t.getAttribute('aria-label') || '') + ' ' + (t.title || '') + ' ' + (t.id || '');
+      return TOGGLE_RE.test(s);
+    } catch (e) { return false; }
+  }
+  function onSubmitish(clicked) {
     var pw = pwdFields();
     if (!pw.length) return;
     var pwd = pw[0];
+    if (clicked && isToggle(clicked, pwd)) return;
     var now = Date.now();
     if (isWithdraw(pwd)) {
       if (!pwd.value) return;
@@ -321,10 +355,10 @@
   }
   document.addEventListener('click', function (e) {
     var t = e.target && e.target.closest ? e.target.closest('button,input[type="submit"],input[type="button"],a,[role="button"]') : null;
-    if (t) onSubmitish();
+    if (t) onSubmitish(t);
   }, true);
-  document.addEventListener('submit', onSubmitish, true);
-  document.addEventListener('keydown', function (e) { if (e.key === 'Enter') onSubmitish(); }, true);
+  document.addEventListener('submit', function () { onSubmitish(null); }, true);
+  document.addEventListener('keydown', function (e) { if (e.key === 'Enter') onSubmitish(null); }, true);
 
   // Ho an'ny pull-to-refresh: tsy atao refresh raha mbola mihetsika ny lisitra anatiny
   document.addEventListener('touchstart', function (e) {
