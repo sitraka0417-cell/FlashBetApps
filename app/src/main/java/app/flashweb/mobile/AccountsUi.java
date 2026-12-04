@@ -282,13 +282,8 @@ final class AccountsUi {
                     root.addView(buildRow(act, store, a, dialog, onPick, refresh[0], organize[0]));
                 }
                 total.setText("Totale retrait androany: " + AccountStore.formatAr(store.todayTotal(null)));
-                StringBuilder sbt = new StringBuilder("Isaky ny lisitra: ");
-                for (int g = 0; g < store.groupCount(); g++) {
-                    if (g > 0) sbt.append("  \u2022  ");
-                    sbt.append(store.sample(g)).append(" = ")
-                            .append(AccountStore.formatAr(store.groupTodayTotal(g)));
-                }
-                subTotals.setText(sbt.toString());
+                subTotals.setText("Lisitra " + store.sample(grp[0]) + ": "
+                        + AccountStore.formatAr(store.groupTodayTotal(grp[0])));
             }
         };
 
