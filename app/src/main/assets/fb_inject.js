@@ -128,11 +128,50 @@
     return pw.length >= 2 || REG_URL.test(location.href);
   }
 
-  function readAmount(pwd) {
-    var f = amountField(pwd, true);
-    if (!f) return 0;
-    var v = parseFloat(String(f.value || '').replace(/[\s\u00A0]/g, '').replace(',', '.'));
+  // "11 880" / "11.880" / "11880" / "11,5"
+  function parseNum(str) {
+    var s = String(str || '').replace(/[\s\u00A0]/g, '');
+    if (!/^[\d.,]+$/.test(s)) return 0;
+    if (/^\d{1,3}([.,]\d{3})+$/.test(s)) s = s.replace(/[.,]/g, '');
+    else s = s.replace(',', '.');
+    var v = parseFloat(s);
     return isNaN(v) ? 0 : v;
+  }
+  function numVal(el) {
+    var v = parseNum(el.value);
+    if (String(el.value || '').replace(/\D/g, '').length >= 9) return 0; // laharana finday, tsy montant
+    return v;
+  }
+
+  // Saha nosoratan'ny mpampiasa: ny montant nosoratany no ilaina, fa tsy ny soratra par défaut (ohatra 1000)
+  var typedFields = [];
+  document.addEventListener('input', function (e) {
+    var t = e.target;
+    if (!t || t.tagName !== 'INPUT') return;
+    var ty = (t.type || 'text').toLowerCase();
+    if (['text', 'tel', 'number', ''].indexOf(ty) < 0) return;
+    if (PWD_HINT.test(attrsOf(t))) return;
+    var i = typedFields.indexOf(t);
+    if (i >= 0) typedFields.splice(i, 1);
+    typedFields.push(t);
+    if (typedFields.length > 6) typedFields.shift();
+  }, true);
+  function pickAmountField(pwd) {
+    var best = null;
+    for (var i = typedFields.length - 1; i >= 0; i--) {
+      var el = typedFields[i];
+      if (!document.contains(el) || el === pwd || el.readOnly || el.disabled || !visible(el)) continue;
+      if (!(numVal(el) > 0)) continue;
+      if (HINT.test(hintOf(el)) || HINT.test(nearText(el))) return el;
+      if (!best) best = el;
+    }
+    return best || amountField(pwd, true);
+  }
+
+  function readAmount(pwd) {
+    var f = pickAmountField(pwd);
+    if (!f) return 0;
+    return parseNum(f.value);
   }
 
   function regData(pw) {
@@ -320,13 +359,17 @@
   var lastWd = 0, lastReg = 0;
   // Ny bokotra "oeil" (asehoy/afeno ny mot de passe) dia tsy fanamafisana
   var TOGGLE_RE = /eye|oeil|toggle.?(pass|pwd|vis)|visib|afficher|masquer|show.?(pass|pwd)|hide.?(pass|pwd)/i;
+  var SUBMIT_WORDS = /retir|retrait|valid|confirm|envoy|soumet|pay|withdraw|submit|continu|suivant|demand|alefa/i;
   function isToggle(t, pwd) {
     try {
+      var txt = String(t.innerText || t.value || '').trim();
+      if ((t.type || '').toLowerCase() === 'submit' || (txt && SUBMIT_WORDS.test(txt))) return false;
+      // wrapper misy saha mot de passe irery + ny "oeil"
       var w = pwd.parentElement;
-      if (w && w.contains(t)) return true;
+      if (w && w.contains(t) && w.querySelectorAll('input').length <= 1) return true;
       var cn = t.className;
       if (cn && cn.baseVal !== undefined) cn = cn.baseVal;
-      var s = (cn || '') + ' ' + (t.getAttribute('aria-label') || '') + ' ' + (t.title || '') + ' ' + (t.id || '');
+      var s = (cn || '') + ' ' + (t.getAttribute('aria-label') || '') + ' ' + (t.title || '') + ' ' + (t.id || '') + ' ' + txt;
       return TOGGLE_RE.test(s);
     } catch (e) { return false; }
   }

@@ -558,10 +558,13 @@ final class AccountsUi {
         col.addView(sub);
         if (wdToday > 0) {
             TextView wd = new TextView(act);
-            wd.setText("Retrait androany: " + AccountStore.formatAr(wdToday));
+            wd.setText("Retrait androany: " + AccountStore.formatAr(wdToday) + "  \u270E");
             wd.setTextSize(13);
             wd.setTextColor(ORANGE);
             wd.setTypeface(null, Typeface.BOLD);
+            wd.setPadding(0, dp(act, 3), dp(act, 12), dp(act, 3));
+            // Tsindrio: azo ovaina na fafana ny retrait raha misy diso
+            wd.setOnClickListener(x -> showAccountWithdrawals(act, store, a, refresh));
             col.addView(wd);
         }
         row.addView(col, new LinearLayout.LayoutParams(0,
@@ -814,13 +817,30 @@ final class AccountsUi {
                 .show();
     }
 
-    /** Retrait tsirairay amin'ny vanim-potoana iray: tsindrio iray dia azo fafana (raha diso ny voasoratra). */
+    /** Retrait tsirairay amin'ny vanim-potoana iray: tsindrio iray dia azo ovaina na fafana (raha diso ny voasoratra). */
     private static void showWithdrawalList(final Activity act, final AccountStore store, int mode, String key,
                                            final Runnable onChange) {
         final List<AccountStore.Withdrawal> items = new java.util.ArrayList<>();
         for (AccountStore.Withdrawal w : store.withdrawals()) {
             if (periodKey(w.ts, mode).equals(key)) items.add(w);
         }
+        showWithdrawalItems(act, store, items, periodLabel(key, mode), onChange);
+    }
+
+    /** Retrait androany an'ny compte iray. */
+    private static void showAccountWithdrawals(final Activity act, final AccountStore store,
+                                               final AccountStore.Account a, final Runnable onChange) {
+        final List<AccountStore.Withdrawal> items = new java.util.ArrayList<>();
+        String today = AccountStore.today();
+        for (AccountStore.Withdrawal w : store.withdrawals()) {
+            if (a.id.equals(w.accId) && today.equals(w.day)) items.add(w);
+        }
+        showWithdrawalItems(act, store, items, store.labelOf(a) + " \u2022 " + a.phone, onChange);
+    }
+
+    private static void showWithdrawalItems(final Activity act, final AccountStore store,
+                                            final List<AccountStore.Withdrawal> items, String title,
+                                            final Runnable onChange) {
         if (items.isEmpty()) return;
         Collections.reverse(items);
         final SimpleDateFormat tf = new SimpleDateFormat("dd/MM HH:mm", Locale.US);
@@ -834,12 +854,55 @@ final class AccountsUi {
                     + AccountStore.formatAr(w.amount) + (w.code.isEmpty() ? "  (tsy misy code)" : "  #" + w.code);
         }
         new AlertDialog.Builder(act)
-                .setTitle(periodLabel(key, mode) + " \u2022 tsindrio iray hamafa")
-                .setItems(labels, (d, which) -> confirm(act, "Fafana ve ity retrait ity?",
-                        labels[which].toString(), () -> {
-                            store.deleteWithdrawal(items.get(which));
-                            onChange.run();
-                        }))
+                .setTitle(title + " \u2022 tsindrio iray")
+                .setItems(labels, (d, which) -> {
+                    final AccountStore.Withdrawal w = items.get(which);
+                    final String what = labels[which].toString();
+                    new AlertDialog.Builder(act)
+                            .setTitle("Retrait " + AccountStore.formatAr(w.amount))
+                            .setItems(new CharSequence[]{"\u270E Ovay ny montant", "\uD83D\uDDD1 Fafana"}, (d2, w2) -> {
+                                if (w2 == 0) {
+                                    editWithdrawalAmount(act, store, w, onChange);
+                                } else {
+                                    confirm(act, "Fafana ve ity retrait ity?", what, () -> {
+                                        store.deleteWithdrawal(w);
+                                        onChange.run();
+                                    });
+                                }
+                            })
+                            .setNegativeButton("Akatona", null)
+                            .show();
+                })
+                .setNegativeButton("Akatona", null)
+                .show();
+    }
+
+    private static void editWithdrawalAmount(final Activity act, final AccountStore store,
+                                             final AccountStore.Withdrawal w, final Runnable onChange) {
+        final EditText in = new EditText(act);
+        in.setInputType(InputType.TYPE_CLASS_NUMBER);
+        in.setText(String.valueOf(w.amount));
+        in.setSelectAllOnFocus(true);
+        LinearLayout wrap = new LinearLayout(act);
+        wrap.setPadding(dp(act, 20), dp(act, 8), dp(act, 20), 0);
+        wrap.addView(in, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(act)
+                .setTitle("Ovay ny montant (Ar)")
+                .setView(wrap)
+                .setPositiveButton("Tahirizo", (d, which) -> {
+                    long v = 0;
+                    try {
+                        v = Long.parseLong(in.getText().toString().replaceAll("[^0-9]", ""));
+                    } catch (NumberFormatException ignored) {
+                    }
+                    if (v <= 0 || v > 1000000000L) {
+                        Toast.makeText(act, "Montant tsy mety", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    store.updateWithdrawalAmount(w, v);
+                    onChange.run();
+                })
                 .setNegativeButton("Akatona", null)
                 .show();
     }

@@ -409,8 +409,10 @@ final class AccountStore {
             // matetika tsy nahomby izany, ka soloina fa tsy ampiana indroa.
             for (int i = withdrawals.size() - 1; i >= 0; i--) {
                 Withdrawal o = withdrawals.get(i);
-                if (o.code.isEmpty() && o.amount == amount && o.accId.equals(accId)
-                        && now - o.ts <= 15 * 60 * 1000L) {
+                long age = now - o.ts;
+                // mitovy montant ao anatin'ny 15 minitra, na (montant hafa aza) ao anatin'ny 3 minitra: retrait tsy nahomby aloha
+                if (o.code.isEmpty() && o.accId.equals(accId)
+                        && ((o.amount == amount && age <= 15 * 60 * 1000L) || age <= 3 * 60 * 1000L)) {
                     withdrawals.remove(i);
                     replaced = true;
                     break;
@@ -427,6 +429,13 @@ final class AccountStore {
         withdrawals.add(w);
         saveWd();
         return replaced;
+    }
+
+    synchronized void updateWithdrawalAmount(Withdrawal w, long amount) {
+        if (withdrawals.contains(w) && amount > 0) {
+            w.amount = amount;
+            saveWd();
+        }
     }
 
     synchronized void deleteWithdrawal(Withdrawal w) {
