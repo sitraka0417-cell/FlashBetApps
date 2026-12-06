@@ -171,6 +171,17 @@ final class AccountsUi {
         });
         box.addView(resetColors);
 
+        // Diagnostic: mampiseho ny saha hita ao amin'ny pejy (ho an'ny fanitsiana ny fitadiavana ny montant)
+        TextView diag = new TextView(act);
+        diag.setText("\uD83D\uDD0D Diagnostic pejy");
+        diag.setTextColor(GRAY);
+        diag.setTextSize(13);
+        diag.setPadding(dp(act, 8), 0, dp(act, 8), dp(act, 10));
+        diag.setOnClickListener(x -> {
+            if (act instanceof MainActivity) ((MainActivity) act).showDiagnostic();
+        });
+        box.addView(diag);
+
         LinearLayout actions = new LinearLayout(act);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         final TextView btnNew = actionButton(act, "+ Compte vaovao", ACCENT);

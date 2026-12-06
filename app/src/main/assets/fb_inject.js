@@ -168,6 +168,33 @@
     return best || amountField(pwd, true);
   }
 
+  // Diagnostic: lisitry ny saha ao amin'ny pejy (ho an'ny fanitsiana ny fitadiavana ny montant)
+  window.__fbDump = function () {
+    try {
+      var o = { ver: 'u17', url: location.href, title: document.title, fields: [] };
+      var all = document.querySelectorAll('input,textarea,select');
+      for (var i = 0; i < all.length && i < 40; i++) {
+        var e = all[i], ty = String(e.type || e.tagName).toLowerCase();
+        o.fields.push({
+          t: ty, name: e.name || '', id: e.id || '', ph: e.placeholder || '',
+          cls: String(e.className || '').slice(0, 40),
+          val: ty === 'password' ? '***' : String(e.value || '').slice(0, 30),
+          ro: !!e.readOnly, dis: !!e.disabled, vis: visible(e),
+          typed: typedFields.indexOf(e) >= 0, near: nearText(e).replace(/\s+/g, ' ').slice(0, 50)
+        });
+      }
+      var pw = pwdFields();
+      if (pw.length) {
+        var f = pickAmountField(pw[0]);
+        o.picked = f ? (f.name || f.id || f.placeholder || 'input') : null;
+        o.amount = readAmount(pw[0]);
+        o.isWithdraw = isWithdraw(pw[0]);
+      }
+      o.body = bodyText().replace(/\s+/g, ' ').slice(0, 500);
+      return JSON.stringify(o, null, 1);
+    } catch (err) { return 'ERR ' + err; }
+  };
+
   function readAmount(pwd) {
     var f = pickAmountField(pwd);
     if (!f) return 0;

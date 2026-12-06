@@ -790,6 +790,41 @@ public class MainActivity extends AppCompatActivity {
 
     // ------------------------------------------------------------- Retrait
 
+    /** Mampiseho ny saha hita ao amin'ny pejy (ho an'ny fanitsiana); azo adika ary alefa. */
+    void showDiagnostic() {
+        webView.evaluateJavascript("window.__fbDump ? window.__fbDump() : 'tsy misy (JS taloha)'", raw -> {
+            String txt;
+            try {
+                txt = String.valueOf(new org.json.JSONTokener(raw).nextValue());
+            } catch (Exception e) {
+                txt = String.valueOf(raw);
+            }
+            final String text = txt;
+            int pad = Math.round(14 * getResources().getDisplayMetrics().density);
+            TextView tv = new TextView(this);
+            tv.setText(text);
+            tv.setTextIsSelectable(true);
+            tv.setTextSize(11);
+            tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+            tv.setPadding(pad, pad, pad, pad);
+            android.widget.ScrollView sv = new android.widget.ScrollView(this);
+            sv.addView(tv);
+            new AlertDialog.Builder(this)
+                    .setTitle("Diagnostic pejy")
+                    .setView(sv)
+                    .setPositiveButton("Adikao", (d, w) -> {
+                        android.content.ClipboardManager cm =
+                                (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                        if (cm != null) {
+                            cm.setPrimaryClip(android.content.ClipData.newPlainText("diagnostic", text));
+                            Toast.makeText(this, "Voadika", Toast.LENGTH_SHORT).show();
+                        }
+                    })
+                    .setNegativeButton("Akatona", null)
+                    .show();
+        });
+    }
+
     private void clearWd() {
         pendWdAmount = null;
         pendWdTime = 0L;
