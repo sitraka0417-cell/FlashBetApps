@@ -122,6 +122,13 @@ public class MainActivity extends AppCompatActivity {
     private String pendWdBaseCode = "";
     private volatile long pendWdTime = 0L;
     private long pendWdSeenAt = 0L;
+    private final java.util.ArrayDeque<String> wdLog = new java.util.ArrayDeque<>();
+
+    private void logWd(String m) {
+        String t = new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(new java.util.Date());
+        wdLog.addLast(t + " " + m);
+        while (wdLog.size() > 30) wdLog.removeFirst();
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     @Override
@@ -799,6 +806,7 @@ public class MainActivity extends AppCompatActivity {
             } catch (Exception e) {
                 txt = String.valueOf(raw);
             }
+            txt = txt + "\n--- JAVA LOG ---\n" + android.text.TextUtils.join("\n", wdLog);
             final String text = txt;
             int pad = Math.round(14 * getResources().getDisplayMetrics().density);
             TextView tv = new TextView(this);
@@ -834,10 +842,12 @@ public class MainActivity extends AppCompatActivity {
     private void handleWd(int count, int err, String code) {
         if (pendWdAmount == null) return;
         if (System.currentTimeMillis() - pendWdTime > WD_TTL_MS) {
+            logWd("TTL: nofafana ny miandry (" + pendWdAmount + ")");
             clearWd();
             return;
         }
         if (err > pendWdErrBase) { // misy erreur vaovao: tsy valide
+            logWd("ERREUR: tsy voarakitra (" + pendWdAmount + ")");
             clearWd();
             return;
         }
@@ -858,6 +868,7 @@ public class MainActivity extends AppCompatActivity {
         }
         if (confirmed) {
             String s = pendWdAmount;
+            logWd("VALIDE amt=" + s + (newCode ? " code=" + code : " (tsy misy code)"));
             clearWd();
             try {
                 long amt = Math.round(Double.parseDouble(s));
@@ -964,6 +975,7 @@ public class MainActivity extends AppCompatActivity {
                 pendWdErrBase = errBase;
                 pendWdBaseCode = baseCode == null ? "" : baseCode;
                 pendWdSeenAt = 0L;
+                logWd("submit amt=" + amount + " base=" + base + " err=" + errBase + " code0=" + pendWdBaseCode);
                 pendWdTime = System.currentTimeMillis();
             });
         }

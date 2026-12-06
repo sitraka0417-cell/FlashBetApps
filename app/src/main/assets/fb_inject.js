@@ -4,6 +4,16 @@
   var B = window.FlashBridge;
   if (!B) return;
 
+  // Trace fohy (ho an'ny Diagnostic): zava-nitranga farany
+  var trace = [];
+  function tr(m) {
+    try {
+      var d = new Date();
+      trace.push(('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + ':' + ('0' + d.getSeconds()).slice(-2) + ' ' + m);
+      if (trace.length > 25) trace.shift();
+    } catch (e) {}
+  }
+
   function visible(el) {
     if (!el) return false;
     var r = el.getClientRects();
@@ -156,22 +166,53 @@
     typedFields.push(t);
     if (typedFields.length > 6) typedFields.shift();
   }, true);
-  function pickAmountField(pwd) {
-    var best = null;
-    for (var i = typedFields.length - 1; i >= 0; i--) {
-      var el = typedFields[i];
-      if (!document.contains(el) || el === pwd || el.readOnly || el.disabled || !visible(el)) continue;
-      if (!(numVal(el) > 0)) continue;
+  document.addEventListener('focusin', function (e) {
+    var t = e.target;
+    if (t && t.tagName === 'INPUT' && t.__fbV0 === undefined) t.__fbV0 = t.value;
+  }, true);
+  function okField(el, pwd) {
+    var ty = (el.type || 'text').toLowerCase();
+    if (['text', 'tel', 'number', ''].indexOf(ty) < 0) return false;
+    if (el === pwd || el.readOnly || el.disabled || !visible(el) || !document.contains(el)) return false;
+    if (PWD_HINT.test(attrsOf(el))) return false;
+    return numVal(el) > 0;
+  }
+  // Mijery ny saha: raha miova ny soratra nefa tsy nisy event, dia hoe nosoratan'ny mpampiasa koa
+  function watchInputs() {
+    var all = document.querySelectorAll('input');
+    for (var i = 0; i < all.length; i++) {
+      var e = all[i];
+      if (e.__fbV0 === undefined) e.__fbV0 = e.value;
+      else e.__fbChg = e.value !== e.__fbV0;
+    }
+  }
+  // Saha montant nosoratan'ny mpampiasa (tsy ny par défaut)
+  function pickTypedField(pwd) {
+    var best = null, i, el;
+    for (i = typedFields.length - 1; i >= 0; i--) {
+      el = typedFields[i];
+      if (!okField(el, pwd)) continue;
+      if (el.__fbV0 !== undefined && el.value === el.__fbV0) continue; // niverina tamin'ny par défaut
       if (HINT.test(hintOf(el)) || HINT.test(nearText(el))) return el;
       if (!best) best = el;
     }
-    return best || amountField(pwd, true);
+    var all = document.querySelectorAll('input');
+    for (i = 0; i < all.length; i++) {
+      el = all[i];
+      if (el.__fbChg !== true || !okField(el, pwd)) continue;
+      if (HINT.test(hintOf(el)) || HINT.test(nearText(el))) return el;
+      if (!best) best = el;
+    }
+    return best;
+  }
+  function pickAmountField(pwd) {
+    return pickTypedField(pwd) || amountField(pwd, true);
   }
 
   // Diagnostic: lisitry ny saha ao amin'ny pejy (ho an'ny fanitsiana ny fitadiavana ny montant)
   window.__fbDump = function () {
     try {
-      var o = { ver: 'u17', url: location.href, title: document.title, fields: [] };
+      var o = { ver: 'u18', url: location.href, title: document.title, fields: [] };
       var all = document.querySelectorAll('input,textarea,select');
       for (var i = 0; i < all.length && i < 40; i++) {
         var e = all[i], ty = String(e.type || e.tagName).toLowerCase();
@@ -180,7 +221,7 @@
           cls: String(e.className || '').slice(0, 40),
           val: ty === 'password' ? '***' : String(e.value || '').slice(0, 30),
           ro: !!e.readOnly, dis: !!e.disabled, vis: visible(e),
-          typed: typedFields.indexOf(e) >= 0, near: nearText(e).replace(/\s+/g, ' ').slice(0, 50)
+          typed: typedFields.indexOf(e) >= 0, chg: e.__fbChg === true, v0: String(e.__fbV0 === undefined ? '' : e.__fbV0).slice(0, 30), near: nearText(e).replace(/\s+/g, ' ').slice(0, 50)
         });
       }
       var pw = pwdFields();
@@ -190,6 +231,7 @@
         o.amount = readAmount(pw[0]);
         o.isWithdraw = isWithdraw(pw[0]);
       }
+      o.trace = trace.slice();
       o.body = bodyText().replace(/\s+/g, ' ').slice(0, 500);
       return JSON.stringify(o, null, 1);
     } catch (err) { return 'ERR ' + err; }
@@ -323,11 +365,13 @@
   // Retrait: rehefa voasoratra ny montant dia asaina ny app hameno ny mot de passe (indray mandeha isaky ny montant)
   var pwdAskedFor = 0;
   function maybeFillPwd(pwd) {
-    var a = readAmount(pwd);
+    var tf = pickTypedField(pwd);
+    var a = tf ? parseNum(tf.value) : 0;
     if (!(a > 0)) { pwdAskedFor = 0; return; }
     if (pwd.value) return;
     if (pwdAskedFor === a) return;
     pwdAskedFor = a;
+    tr('askPwd amt=' + a);
     B.wdPwdWanted();
   }
   window.__fbSetPwd = function (p) {
@@ -336,12 +380,15 @@
     var pwd = pw[0];
     if (!isWithdraw(pwd) || pwd.value) return false;
     setVal(pwd, p);
+    tr('pwd rempli');
     return true;
   };
 
   // Fanaraha-maso ny pejy login / inscription (SPA sy pejy mahazatra)
   var shown = false, saw = false, awaitSince = 0;
+  var lastBal = null;
   function tick() {
+    watchInputs();
     var pw = pwdFields();
     var n = pw.length;
     if (n >= 1 && !isWithdraw(pw[0])) {
@@ -358,6 +405,9 @@
       shown = false;
       if (saw) { saw = false; B.formState(false); }
       maybeFillPwd(pw[0]);
+      var bm = bodyText().match(/Retrait\s+([\d\s\u00A0]+?)\s*Ar/i);
+      var bal = bm ? bm[1].replace(/\s/g, '') : null;
+      if (bal !== lastBal) { tr('solde ' + lastBal + ' -> ' + bal); lastBal = bal; }
     } else {
       shown = false;
       pwdAskedFor = 0;
@@ -390,7 +440,7 @@
   function isToggle(t, pwd) {
     try {
       var txt = String(t.innerText || t.value || '').trim();
-      if ((t.type || '').toLowerCase() === 'submit' || (txt && SUBMIT_WORDS.test(txt))) return false;
+      if (attrType(t) === 'submit' || (txt && SUBMIT_WORDS.test(txt))) return false;
       // wrapper misy saha mot de passe irery + ny "oeil"
       var w = pwd.parentElement;
       if (w && w.contains(t) && w.querySelectorAll('input').length <= 1) return true;
@@ -400,6 +450,17 @@
       return TOGGLE_RE.test(s);
     } catch (e) { return false; }
   }
+  var WD_CONFIRM_RE = /confirm|valid|retir|envoy|soumet|submit|pay|continu|suivant|demande|withdraw|alefa|\bok\b/i;
+  // type voasoratra mazava ao amin'ny HTML (ny <button> tsy misy type dia "submit" amin'ny .type)
+  function attrType(t) {
+    try { return String(t.getAttribute('type') || '').toLowerCase(); } catch (e) { return ''; }
+  }
+  function btnText(t) {
+    try { return String(t.innerText || t.value || t.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().slice(0, 30); } catch (e) { return ''; }
+  }
+  function isConfirmBtn(t) {
+    return attrType(t) === 'submit' || WD_CONFIRM_RE.test(btnText(t));
+  }
   function onSubmitish(clicked) {
     var pw = pwdFields();
     if (!pw.length) return;
@@ -407,11 +468,15 @@
     if (clicked && isToggle(clicked, pwd)) return;
     var now = Date.now();
     if (isWithdraw(pwd)) {
+      // Ny bokotra fanamafisana ihany (CONFIRMER, Valider, Retirer...) no raisina; ny tsindry hafa dia tsy raisina
+      if (clicked && !isConfirmBtn(clicked)) { tr('tsy raisina: ' + btnText(clicked)); return; }
       if (!pwd.value) return;
       var a = readAmount(pwd);
       if (!(a > 0)) return;
       if (now - lastWd < 3000) return;
       lastWd = now;
+      var af = pickAmountField(pwd);
+      tr('submit ' + (clicked ? 'click:' + btnText(clicked) : 'enter') + ' amt=' + a + ' field=' + (af ? (af.placeholder || af.name || af.id || 'input') : '?'));
       B.wdSubmit(String(Math.round(a)), countPhrase(), countErr(), readCode());
       return;
     }
