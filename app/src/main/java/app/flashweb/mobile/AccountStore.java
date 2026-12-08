@@ -30,7 +30,7 @@ final class AccountStore {
         int count = 0;     // isan'ny fidirana tamin'io andro io
         int grp = 0;       // lisitra: 0 = 1,2,3  ; 1 = 1',2',3'  ; 2 = 1",2",3" ; 3+ = nampiana
         String name = "";  // anarana (tsy tsy maintsy)
-        int color = 0;     // loko hanamarihana: 0 = par défaut, 1 = violet, 2 = jaune
+        int color = 0;     // loko hanamarihana: 0 = par défaut, 1..8 = loko (jereo AccountsUi.PALETTE)
     }
 
     static final class Withdrawal {
@@ -547,7 +547,7 @@ final class AccountStore {
                 if (a.grp < 0 || a.grp >= suffixes.size()) a.grp = 0;
                 a.name = o.optString("name", "");
                 a.color = o.optInt("color", 0);
-                if (a.color < 0 || a.color > 2) a.color = 0;
+                if (a.color < 0 || a.color > 8) a.color = 0;
                 accounts.add(a);
             }
         } catch (Exception ignored) {

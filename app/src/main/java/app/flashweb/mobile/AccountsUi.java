@@ -46,8 +46,13 @@ final class AccountsUi {
     private static final int YELLOW = 0xFFFFD600;
 
     /** Loko hanamarihana compte: 0 = par défaut, 1 = violet, 2 = jaune. */
+    private static final int[] PALETTE = {0, VIOLET, YELLOW, 0xFF42A5F5, 0xFFEC407A, 0xFF26A69A,
+            0xFFFF7043, 0xFF9CCC65, 0xFF8D6E63};
+    private static final String[] PALETTE_NAMES = {"Loko par d\u00E9faut", "Violet", "Jaune", "Manga",
+            "Rose", "Maitso-manga", "Orange", "Maitso mazava", "Volontany"};
+
     private static int colorOf(int c) {
-        return c == 1 ? VIOLET : (c == 2 ? YELLOW : 0);
+        return c > 0 && c < PALETTE.length ? PALETTE[c] : 0;
     }
 
     private AccountsUi() {
@@ -817,7 +822,10 @@ final class AccountsUi {
 
     private static void showColorMenu(final Activity act, final AccountStore store,
                                       final AccountStore.Account a, final Runnable refresh) {
-        CharSequence[] items = {dot("Loko par d\u00E9faut", GRAY), dot("Violet", VIOLET), dot("Jaune", YELLOW)};
+        CharSequence[] items = new CharSequence[PALETTE.length];
+        for (int i = 0; i < PALETTE.length; i++) {
+            items[i] = dot(PALETTE_NAMES[i], i == 0 ? GRAY : PALETTE[i]);
+        }
         new AlertDialog.Builder(act)
                 .setTitle("Loko: " + store.labelOf(a) + " \u2022 " + a.phone)
                 .setItems(items, (d, which) -> {

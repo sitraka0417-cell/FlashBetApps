@@ -108,6 +108,7 @@ public class MainActivity extends AppCompatActivity {
     private String flashBase = "";
     private volatile String currentUrl = null;
     private volatile boolean innerScrolled = false;
+    private volatile boolean touchAtTop = false;
     private boolean accountsDialogShowing = false;
     private String pendUser = null;
     private String pendPass = null;
@@ -213,7 +214,17 @@ public class MainActivity extends AppCompatActivity {
     private void setupSwipe() {
         swipe.setColorSchemeResources(R.color.accent);
         swipe.setDistanceToTriggerSync(Math.round(100 * getResources().getDisplayMetrics().density));
-        swipe.setOnChildScrollUpCallback((parent, child) -> webView.getScrollY() > 0 || innerScrolled);
+        // Pull-to-refresh: tsy mandray afa-tànana raha tsy nanomboka teo an-tampon'ny efijery ny tsindry,
+        // mba tsy hanakana ny scroll / ny bokotra (paramètres, déconnexion) ao amin'ny pejy.
+        final float topZone = 90 * getResources().getDisplayMetrics().density;
+        webView.setOnTouchListener((v, ev) -> {
+            if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                touchAtTop = ev.getY() <= topZone;
+            }
+            return false;
+        });
+        swipe.setOnChildScrollUpCallback((parent, child) ->
+                webView.getScrollY() > 0 || innerScrolled || !touchAtTop);
         swipe.setOnRefreshListener(() -> {
             if (loadFailed) {
                 retry();
