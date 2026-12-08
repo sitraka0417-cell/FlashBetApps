@@ -144,9 +144,7 @@ final class AccountsUi {
             return false;
         });
         // Haavon'ny lisitra: mifanaraka amin'ny haben'ny efijery (finday kely: mihena mba ho hita ny bokotra ambany)
-        int screenH = act.getResources().getDisplayMetrics().heightPixels;
-        int h = Math.max(dp(act, 110), Math.min(Math.round(screenH * 0.5f), screenH - dp(act, 420)));
-        box.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, h));
+        box.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         // Totale retrait androany (compte rehetra, anisan'ny efa voafafa)
         final TextView total = new TextView(act);
@@ -206,8 +204,10 @@ final class AccountsUi {
         box.addView(actions);
 
         // Raha mbola lava loatra ny votoatra amin'ny efijery kely dia azo ilahatra (scroll) manontolo
-        ScrollView outer = new ScrollView(act);
-        outer.addView(box);
+        int screenH = act.getResources().getDisplayMetrics().heightPixels;
+        int boxH = Math.max(dp(act, 320), screenH - dp(act, 190));
+        final android.widget.FrameLayout outer = new android.widget.FrameLayout(act);
+        outer.addView(box, new android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, boxH));
         final AlertDialog dialog = new AlertDialog.Builder(act)
                 .setTitle(title)
                 .setView(outer)
