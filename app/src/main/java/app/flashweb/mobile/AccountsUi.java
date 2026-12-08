@@ -135,6 +135,14 @@ final class AccountsUi {
         root.setOrientation(LinearLayout.VERTICAL);
         ScrollView scroll = new ScrollView(act);
         scroll.addView(root);
+        scroll.setOnTouchListener((v, ev) -> {
+            if (v.getParent() != null) {
+                int ac = ev.getActionMasked();
+                v.getParent().requestDisallowInterceptTouchEvent(
+                        ac != android.view.MotionEvent.ACTION_UP && ac != android.view.MotionEvent.ACTION_CANCEL);
+            }
+            return false;
+        });
         // Haavon'ny lisitra: mifanaraka amin'ny haben'ny efijery (finday kely: mihena mba ho hita ny bokotra ambany)
         int screenH = act.getResources().getDisplayMetrics().heightPixels;
         int h = Math.max(dp(act, 110), Math.min(Math.round(screenH * 0.5f), screenH - dp(act, 420)));
