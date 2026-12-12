@@ -484,7 +484,7 @@
         }
       } catch (x) {}
       try { B.forceLogout(); } catch (x) {}
-    }, 5000);
+    }, 2500);
   }, true);
 
   // netlog: mitahiry ao amin'ny trace ny zava-nitranga rehefa tsindriana ny Déconnexion (ho an'ny Diagnostic)
@@ -538,8 +538,8 @@
   document.addEventListener('touchmove', function (e) {
     if (pY < 0 || pDone) return;
     var t = e.touches[0], dy = t.clientY - pY;
-    if (dy < -10 || Math.abs(t.clientX - pX) > Math.abs(dy)) { pY = -1; return; }
-    if (dy > 160) { pDone = true; pY = -1; try { B.pull(); } catch (x) {} }
+    if (dy < -10 || Math.abs(t.clientX - pX) > Math.abs(dy) / 3) { pY = -1; return; }
+    if (dy > 300) { pDone = true; pY = -1; try { B.pull(); } catch (x) {} }
   }, { passive: true, capture: true });
 
   setInterval(tick, 700);
