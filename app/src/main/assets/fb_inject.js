@@ -212,7 +212,8 @@
   // Diagnostic: lisitry ny saha ao amin'ny pejy (ho an'ny fanitsiana ny fitadiavana ny montant)
   window.__fbDump = function () {
     try {
-      var o = { ver: 'u18', url: location.href, title: document.title, fields: [] };
+      var o = { ver: 'u23', url: location.href, title: document.title, fields: [] };
+      o.ion = (function () { function c(q) { var e = document.querySelector(q); return e ? String(e.className).slice(0, 80) : null; } var m = [], ms = document.querySelectorAll('ion-menu'); for (var k = 0; k < ms.length && k < 4; k++) m.push(String(ms[k].className).slice(0, 60)); return { app: c('ion-app'), cb: c('ion-click-block'), bd: c('ion-backdrop'), menus: m, body: String(document.body.className).slice(0, 80) }; })();
       var all = document.querySelectorAll('input,textarea,select');
       for (var i = 0; i < all.length && i < 40; i++) {
         var e = all[i], ty = String(e.type || e.tagName).toLowerCase();
@@ -425,6 +426,57 @@
     if (B.wdPending()) B.wdState(countPhrase(), countErr(), readCode());
     checkAuth();
   }
+  // Ionic: raha mijanona voasakana ny pejy (click-block / disable-scroll) dia esorina
+  var cbSince = 0, dsSince = 0;
+  function healBlock() {
+    try {
+      var now = Date.now();
+      var cb = document.querySelector('.click-block-active');
+      if (cb) {
+        if (!cbSince) cbSince = now;
+        else if (now - cbSince > 1500) {
+          cb.classList.remove('click-block-active');
+          cb.classList.remove('click-block-enabled');
+          tr('heal click-block');
+          cbSince = 0;
+        }
+      } else cbSince = 0;
+      var ds = document.querySelector('.disable-scroll');
+      var menuOpen = document.querySelector('ion-menu.show-menu, ion-menu.menu-enabled.show-menu');
+      if (ds && !menuOpen) {
+        if (!dsSince) dsSince = now;
+        else if (now - dsSince > 4000) {
+          ds.classList.remove('disable-scroll');
+          tr('heal disable-scroll');
+          dsSince = 0;
+        }
+      } else dsSince = 0;
+    } catch (e) {}
+  }
+  setInterval(healBlock, 1000);
+
+  // "Hisintona hanavao" (pull-to-refresh) amin'ny JS: tsy mandray tsindry ny SwipeRefreshLayout intsony
+  var pY = -1, pX = 0, pDone = false;
+  function atTop(el) {
+    while (el && el !== document.documentElement) {
+      if (el.scrollTop > 0) return false;
+      el = el.parentElement;
+    }
+    return true;
+  }
+  document.addEventListener('touchstart', function (e) {
+    var t = e.touches[0];
+    if (e.touches.length === 1 && atTop(e.target) && !document.querySelector('ion-menu.show-menu')) {
+      pY = t.clientY; pX = t.clientX; pDone = false;
+    } else pY = -1;
+  }, { passive: true, capture: true });
+  document.addEventListener('touchmove', function (e) {
+    if (pY < 0 || pDone) return;
+    var t = e.touches[0], dy = t.clientY - pY;
+    if (dy < -10 || Math.abs(t.clientX - pX) > Math.abs(dy)) { pY = -1; return; }
+    if (dy > 160) { pDone = true; pY = -1; try { B.pull(); } catch (x) {} }
+  }, { passive: true, capture: true });
+
   setInterval(tick, 700);
   setTimeout(function () {
     var pw0 = pwdFields();

@@ -214,17 +214,8 @@ public class MainActivity extends AppCompatActivity {
     private void setupSwipe() {
         swipe.setColorSchemeResources(R.color.accent);
         swipe.setDistanceToTriggerSync(Math.round(100 * getResources().getDisplayMetrics().density));
-        // Pull-to-refresh: tsy mandray afa-tànana raha tsy nanomboka teo an-tampon'ny efijery ny tsindry,
-        // mba tsy hanakana ny scroll / ny bokotra (paramètres, déconnexion) ao amin'ny pejy.
-        final float topZone = 90 * getResources().getDisplayMetrics().density;
-        webView.setOnTouchListener((v, ev) -> {
-            if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                touchAtTop = ev.getY() <= topZone;
-            }
-            return false;
-        });
-        swipe.setOnChildScrollUpCallback((parent, child) ->
-                webView.getScrollY() > 0 || innerScrolled || !touchAtTop);
+        // Tsy mandray tsindry intsony ny SwipeRefreshLayout (mba tsy hanakana ny pejy); ny JS no mahita ny "hisintona hanavao" (Bridge.pull)
+        swipe.setEnabled(false);
         swipe.setOnRefreshListener(() -> {
             if (loadFailed) {
                 retry();
@@ -946,6 +937,20 @@ public class MainActivity extends AppCompatActivity {
 
     /** Tetezana JS -> Java. Tsy mamerina tenimiafina na oviana na oviana. */
     public final class Bridge {
+        @JavascriptInterface
+        public void pull() {
+            runOnUiThread(() -> {
+                if (loadFailed) {
+                    retry();
+                } else if (!isOnline()) {
+                    Toast.makeText(MainActivity.this, "Mbola tsy misy internet", Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(MainActivity.this, "Manavao...", Toast.LENGTH_SHORT).show();
+                    webView.reload();
+                }
+            });
+        }
+
         @JavascriptInterface
         public void loginFormShown() {
             runOnUiThread(() -> {
