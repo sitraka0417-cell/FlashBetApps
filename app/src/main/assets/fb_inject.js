@@ -455,6 +455,38 @@
   }
   setInterval(healBlock, 1000);
 
+  // forcelogout: raha mbola hita ny "Déconnexion" 5 s aorian'ny tsindry (tsy nahavita ny site), esorina ny fidirana
+  var LO2 = /^\s*(d[e\u00E9]connexion|se d[e\u00E9]connecter|logout)\s*$/i;
+  function logoutVisible() {
+    var els = document.querySelectorAll('span,ion-label,button,a,div,li,p');
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      if (el.children.length > 0) continue;
+      if (LO2.test(el.textContent || '') && el.offsetParent !== null) return true;
+    }
+    return false;
+  }
+  document.addEventListener('click', function (e) {
+    var el = e.target, hit = false;
+    for (var i = 0; el && i < 5; i++, el = el.parentElement) {
+      if (LO2.test(el.textContent || '')) { hit = true; break; }
+    }
+    if (!hit) return;
+    setTimeout(function () {
+      if (!logoutVisible()) { tr('logout ok (menu mikatona)'); return; }
+      var ks = [];
+      try { for (var k = 0; k < localStorage.length && k < 30; k++) ks.push(localStorage.key(k)); } catch (x) {}
+      tr('logout stuck -> force; ls=' + ks.join(',').slice(0, 150));
+      try {
+        sessionStorage.clear();
+        for (var j = ks.length - 1; j >= 0; j--) {
+          if (/token|auth|session|jwt|login|credential|user/i.test(ks[j])) localStorage.removeItem(ks[j]);
+        }
+      } catch (x) {}
+      try { B.forceLogout(); } catch (x) {}
+    }, 5000);
+  }, true);
+
   // netlog: mitahiry ao amin'ny trace ny zava-nitranga rehefa tsindriana ny Déconnexion (ho an'ny Diagnostic)
   var logoutAt = 0;
   document.addEventListener('click', function (e) {
