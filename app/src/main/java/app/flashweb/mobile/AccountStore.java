@@ -489,6 +489,129 @@ final class AccountStore {
         return new ArrayList<>(withdrawals);
     }
 
+    // ----------------------------------------------------------------- Backup
+
+    synchronized String exportJson() throws Exception {
+        JSONObject root = new JSONObject();
+        root.put("v", 1);
+        JSONArray gs = new JSONArray();
+        for (String e : suffixes) gs.put(e);
+        root.put("groups", gs);
+        JSONArray arr = new JSONArray();
+        for (Account a : accounts) {
+            JSONObject o = new JSONObject();
+            o.put("id", a.id);
+            o.put("phone", a.phone);
+            o.put("pass", a.pass);
+            o.put("name", a.name);
+            o.put("color", a.color);
+            o.put("day", a.day);
+            o.put("count", a.count);
+            o.put("gs", a.grp >= 0 && a.grp < suffixes.size() ? suffixes.get(a.grp) : "");
+            arr.put(o);
+        }
+        root.put("accounts", arr);
+        JSONArray wa = new JSONArray();
+        for (Withdrawal w : withdrawals) {
+            JSONObject o = new JSONObject();
+            o.put("ts", w.ts);
+            o.put("day", w.day);
+            o.put("amount", w.amount);
+            o.put("accId", w.accId);
+            o.put("phone", w.phone);
+            o.put("code", w.code);
+            wa.put(o);
+        }
+        root.put("withdrawals", wa);
+        return root.toString();
+    }
+
+    private int groupIndexFor(String sfx) {
+        String k = norm(sfx);
+        for (int i = 0; i < suffixes.size(); i++) {
+            if (norm(suffixes.get(i)).equals(k)) return i;
+        }
+        suffixes.add(sfx);
+        return suffixes.size() - 1;
+    }
+
+    /** Miverina {compte vaovao, retrait vaovao}. replace = fafana aloha ny rehetra ao amin'ity finday ity. */
+    synchronized int[] importJson(String json, boolean replace) throws Exception {
+        JSONObject root = new JSONObject(json);
+        if (replace) {
+            accounts.clear();
+            withdrawals.clear();
+            setActiveId(null);
+        }
+        JSONArray gs = root.optJSONArray("groups");
+        if (gs != null) {
+            for (int i = 0; i < gs.length(); i++) groupIndexFor(gs.optString(i, ""));
+        }
+        java.util.HashMap<String, String> idMap = new java.util.HashMap<>();
+        int na = 0, nw = 0;
+        JSONArray accs = root.optJSONArray("accounts");
+        if (accs != null) {
+            for (int i = 0; i < accs.length(); i++) {
+                JSONObject o = accs.getJSONObject(i);
+                String oldId = o.optString("id", "");
+                String phone = o.optString("phone", "");
+                Account ex = null;
+                for (Account x : accounts) {
+                    if (sameNumber(x.phone, phone)) {
+                        ex = x;
+                        break;
+                    }
+                }
+                if (ex != null) {
+                    idMap.put(oldId, ex.id);
+                    continue;
+                }
+                Account a = new Account();
+                a.id = (oldId.isEmpty() || findById(oldId) != null) ? UUID.randomUUID().toString() : oldId;
+                a.phone = phone;
+                a.pass = o.optString("pass", "");
+                a.name = o.optString("name", "");
+                a.color = o.optInt("color", 0);
+                if (a.color < 0 || a.color > 8) a.color = 0;
+                a.day = o.optString("day", "");
+                a.count = o.optInt("count", 0);
+                a.grp = groupIndexFor(o.optString("gs", ""));
+                accounts.add(a);
+                idMap.put(oldId, a.id);
+                na++;
+            }
+        }
+        JSONArray wa = root.optJSONArray("withdrawals");
+        if (wa != null) {
+            for (int i = 0; i < wa.length(); i++) {
+                JSONObject o = wa.getJSONObject(i);
+                Withdrawal w = new Withdrawal();
+                w.ts = o.optLong("ts", 0L);
+                w.day = o.optString("day", "");
+                w.amount = o.optLong("amount", 0L);
+                String old = o.optString("accId", "");
+                w.accId = idMap.containsKey(old) ? idMap.get(old) : old;
+                w.phone = o.optString("phone", "");
+                w.code = o.optString("code", "");
+                boolean dup = false;
+                for (Withdrawal x : withdrawals) {
+                    if (x.ts == w.ts && x.amount == w.amount && x.phone.equals(w.phone)) {
+                        dup = true;
+                        break;
+                    }
+                }
+                if (!dup) {
+                    withdrawals.add(w);
+                    nw++;
+                }
+            }
+        }
+        saveGroups();
+        save();
+        saveWd();
+        return new int[]{na, nw};
+    }
+
     // ----------------------------------------------------------------- Save/Load
 
     private void save() {

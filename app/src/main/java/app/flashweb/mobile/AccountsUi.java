@@ -191,7 +191,18 @@ final class AccountsUi {
         diag.setOnClickListener(x -> {
             if (act instanceof MainActivity) ((MainActivity) act).showDiagnostic();
         });
-        box.addView(diag);
+        TextView bk = new TextView(act);
+        bk.setText("Export / Import");
+        bk.setTextColor(CYAN);
+        bk.setTextSize(13);
+        bk.setTypeface(null, Typeface.BOLD);
+        bk.setPadding(dp(act, 24), 0, dp(act, 8), dp(act, 10));
+        bk.setOnClickListener(x -> Backup.showMenu(act, store, () -> refresh[0].run()));
+        LinearLayout links = new LinearLayout(act);
+        links.setOrientation(LinearLayout.HORIZONTAL);
+        links.addView(diag);
+        links.addView(bk);
+        box.addView(links);
 
         LinearLayout actions = new LinearLayout(act);
         actions.setOrientation(LinearLayout.HORIZONTAL);
