@@ -455,6 +455,39 @@
   }
   setInterval(healBlock, 1000);
 
+  // netlog: mitahiry ao amin'ny trace ny zava-nitranga rehefa tsindriana ny Déconnexion (ho an'ny Diagnostic)
+  var logoutAt = 0;
+  document.addEventListener('click', function (e) {
+    var el = e.target;
+    for (var i = 0; el && i < 5; i++, el = el.parentElement) {
+      if (/^\s*(d[e\u00E9]connexion|se d[e\u00E9]connecter|logout)\s*$/i.test(el.textContent || '')) { logoutAt = Date.now(); tr('netlog start'); return; }
+    }
+  }, true);
+  function inLogout() { return logoutAt && Date.now() - logoutAt < 10000; }
+  try {
+    var oOpen = window.open;
+    window.open = function () { tr('window.open ' + String(arguments[0]).slice(0, 80)); return oOpen.apply(this, arguments); };
+    ['pushState', 'replaceState'].forEach(function (m) {
+      var o = history[m];
+      history[m] = function () { if (inLogout()) tr('history.' + m + ' ' + String(arguments[2]).slice(0, 60)); return o.apply(this, arguments); };
+    });
+    var oFetch = window.fetch;
+    if (oFetch) window.fetch = function (u) {
+      var us = String((u && u.url) || u).slice(0, 70), r = oFetch.apply(this, arguments);
+      if (inLogout()) r.then(function (x) { tr('fetch ' + x.status + ' ' + us); }, function (er) { tr('fetch ERR ' + us + ' ' + er); });
+      return r;
+    };
+    var xo = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function (m, u) {
+      var us = String(u).slice(0, 70), self = this;
+      if (inLogout()) this.addEventListener('loadend', function () { tr('xhr ' + self.status + ' ' + m + ' ' + us); });
+      return xo.apply(this, arguments);
+    };
+    window.addEventListener('error', function (e) { if (inLogout()) tr('js error ' + String(e.message).slice(0, 80)); });
+    window.addEventListener('unhandledrejection', function (e) { if (inLogout()) tr('promise rej ' + String(e.reason).slice(0, 80)); });
+    window.addEventListener('pagehide', function () { if (inLogout()) tr('pagehide'); });
+  } catch (x) {}
+
   // "Hisintona hanavao" (pull-to-refresh) amin'ny JS: tsy mandray tsindry ny SwipeRefreshLayout intsony
   var pY = -1, pX = 0, pDone = false;
   function atTop(el) {
