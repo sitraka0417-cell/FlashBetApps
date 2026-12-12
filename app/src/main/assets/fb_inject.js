@@ -212,8 +212,7 @@
   // Diagnostic: lisitry ny saha ao amin'ny pejy (ho an'ny fanitsiana ny fitadiavana ny montant)
   window.__fbDump = function () {
     try {
-      var o = { ver: 'u23', url: location.href, title: document.title, fields: [] };
-      o.ion = (function () { function c(q) { var e = document.querySelector(q); return e ? String(e.className).slice(0, 80) : null; } var m = [], ms = document.querySelectorAll('ion-menu'); for (var k = 0; k < ms.length && k < 4; k++) m.push(String(ms[k].className).slice(0, 60)); return { app: c('ion-app'), cb: c('ion-click-block'), bd: c('ion-backdrop'), menus: m, body: String(document.body.className).slice(0, 80) }; })();
+      var o = { ver: 'u18', url: location.href, title: document.title, fields: [] };
       var all = document.querySelectorAll('input,textarea,select');
       for (var i = 0; i < all.length && i < 40; i++) {
         var e = all[i], ty = String(e.type || e.tagName).toLowerCase();
@@ -426,122 +425,6 @@
     if (B.wdPending()) B.wdState(countPhrase(), countErr(), readCode());
     checkAuth();
   }
-  // Ionic: raha mijanona voasakana ny pejy (click-block / disable-scroll) dia esorina
-  var cbSince = 0, dsSince = 0;
-  function healBlock() {
-    try {
-      var now = Date.now();
-      var cb = document.querySelector('.click-block-active');
-      if (cb) {
-        if (!cbSince) cbSince = now;
-        else if (now - cbSince > 1500) {
-          cb.classList.remove('click-block-active');
-          cb.classList.remove('click-block-enabled');
-          tr('heal click-block');
-          cbSince = 0;
-        }
-      } else cbSince = 0;
-      var ds = document.querySelector('.disable-scroll');
-      var menuOpen = document.querySelector('ion-menu.show-menu, ion-menu.menu-enabled.show-menu');
-      if (ds && !menuOpen) {
-        if (!dsSince) dsSince = now;
-        else if (now - dsSince > 4000) {
-          ds.classList.remove('disable-scroll');
-          tr('heal disable-scroll');
-          dsSince = 0;
-        }
-      } else dsSince = 0;
-    } catch (e) {}
-  }
-  setInterval(healBlock, 1000);
-
-  // forcelogout: raha mbola hita ny "Déconnexion" 5 s aorian'ny tsindry (tsy nahavita ny site), esorina ny fidirana
-  var LO2 = /^\s*(d[e\u00E9]connexion|se d[e\u00E9]connecter|logout)\s*$/i;
-  function logoutVisible() {
-    var els = document.querySelectorAll('span,ion-label,button,a,div,li,p');
-    for (var i = 0; i < els.length; i++) {
-      var el = els[i];
-      if (el.children.length > 0) continue;
-      if (LO2.test(el.textContent || '') && el.offsetParent !== null) return true;
-    }
-    return false;
-  }
-  document.addEventListener('click', function (e) {
-    var el = e.target, hit = false;
-    for (var i = 0; el && i < 5; i++, el = el.parentElement) {
-      if (LO2.test(el.textContent || '')) { hit = true; break; }
-    }
-    if (!hit) return;
-    setTimeout(function () {
-      if (!logoutVisible()) { tr('logout ok (menu mikatona)'); return; }
-      var ks = [];
-      try { for (var k = 0; k < localStorage.length && k < 30; k++) ks.push(localStorage.key(k)); } catch (x) {}
-      tr('logout stuck -> force; ls=' + ks.join(',').slice(0, 150));
-      try {
-        sessionStorage.clear();
-        for (var j = ks.length - 1; j >= 0; j--) {
-          if (/token|auth|session|jwt|login|credential|user/i.test(ks[j])) localStorage.removeItem(ks[j]);
-        }
-      } catch (x) {}
-      try { B.forceLogout(); } catch (x) {}
-    }, 2500);
-  }, true);
-
-  // netlog: mitahiry ao amin'ny trace ny zava-nitranga rehefa tsindriana ny Déconnexion (ho an'ny Diagnostic)
-  var logoutAt = 0;
-  document.addEventListener('click', function (e) {
-    var el = e.target;
-    for (var i = 0; el && i < 5; i++, el = el.parentElement) {
-      if (/^\s*(d[e\u00E9]connexion|se d[e\u00E9]connecter|logout)\s*$/i.test(el.textContent || '')) { logoutAt = Date.now(); tr('netlog start'); return; }
-    }
-  }, true);
-  function inLogout() { return logoutAt && Date.now() - logoutAt < 10000; }
-  try {
-    var oOpen = window.open;
-    window.open = function () { tr('window.open ' + String(arguments[0]).slice(0, 80)); return oOpen.apply(this, arguments); };
-    ['pushState', 'replaceState'].forEach(function (m) {
-      var o = history[m];
-      history[m] = function () { if (inLogout()) tr('history.' + m + ' ' + String(arguments[2]).slice(0, 60)); return o.apply(this, arguments); };
-    });
-    var oFetch = window.fetch;
-    if (oFetch) window.fetch = function (u) {
-      var us = String((u && u.url) || u).slice(0, 70), r = oFetch.apply(this, arguments);
-      if (inLogout()) r.then(function (x) { tr('fetch ' + x.status + ' ' + us); }, function (er) { tr('fetch ERR ' + us + ' ' + er); });
-      return r;
-    };
-    var xo = XMLHttpRequest.prototype.open;
-    XMLHttpRequest.prototype.open = function (m, u) {
-      var us = String(u).slice(0, 70), self = this;
-      if (inLogout()) this.addEventListener('loadend', function () { tr('xhr ' + self.status + ' ' + m + ' ' + us); });
-      return xo.apply(this, arguments);
-    };
-    window.addEventListener('error', function (e) { if (inLogout()) tr('js error ' + String(e.message).slice(0, 80)); });
-    window.addEventListener('unhandledrejection', function (e) { if (inLogout()) tr('promise rej ' + String(e.reason).slice(0, 80)); });
-    window.addEventListener('pagehide', function () { if (inLogout()) tr('pagehide'); });
-  } catch (x) {}
-
-  // "Hisintona hanavao" (pull-to-refresh) amin'ny JS: tsy mandray tsindry ny SwipeRefreshLayout intsony
-  var pY = -1, pX = 0, pDone = false;
-  function atTop(el) {
-    while (el && el !== document.documentElement) {
-      if (el.scrollTop > 0) return false;
-      el = el.parentElement;
-    }
-    return true;
-  }
-  document.addEventListener('touchstart', function (e) {
-    var t = e.touches[0];
-    if (e.touches.length === 1 && atTop(e.target) && !document.querySelector('ion-menu.show-menu')) {
-      pY = t.clientY; pX = t.clientX; pDone = false;
-    } else pY = -1;
-  }, { passive: true, capture: true });
-  document.addEventListener('touchmove', function (e) {
-    if (pY < 0 || pDone) return;
-    var t = e.touches[0], dy = t.clientY - pY;
-    if (dy < -10 || Math.abs(t.clientX - pX) > Math.abs(dy) / 3) { pY = -1; return; }
-    if (dy > 300) { pDone = true; pY = -1; try { B.pull(); } catch (x) {} }
-  }, { passive: true, capture: true });
-
   setInterval(tick, 700);
   setTimeout(function () {
     var pw0 = pwdFields();

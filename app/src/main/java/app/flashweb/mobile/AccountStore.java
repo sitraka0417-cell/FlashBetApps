@@ -548,7 +548,7 @@ final class AccountStore {
             for (int i = 0; i < gs.length(); i++) groupIndexFor(gs.optString(i, ""));
         }
         java.util.HashMap<String, String> idMap = new java.util.HashMap<>();
-        int na = 0, nw = 0;
+        int na = 0, nw = 0, nu = 0;
         JSONArray accs = root.optJSONArray("accounts");
         if (accs != null) {
             for (int i = 0; i < accs.length(); i++) {
@@ -564,6 +564,18 @@ final class AccountStore {
                 }
                 if (ex != null) {
                     idMap.put(oldId, ex.id);
+                    boolean ch = false;
+                    String ip = o.optString("pass", "");
+                    String in = o.optString("name", "");
+                    int ic = o.optInt("color", 0);
+                    if (ex.pass.isEmpty() && !ip.isEmpty()) { ex.pass = ip; ch = true; }
+                    if (ex.name.isEmpty() && !in.isEmpty()) { ex.name = in; ch = true; }
+                    if (ex.color == 0 && ic > 0 && ic <= 8) { ex.color = ic; ch = true; }
+                    String idd = o.optString("day", "");
+                    int icn = o.optInt("count", 0);
+                    if (idd.compareTo(ex.day) > 0) { ex.day = idd; ex.count = icn; ch = true; }
+                    else if (idd.equals(ex.day) && icn > ex.count) { ex.count = icn; ch = true; }
+                    if (ch) nu++;
                     continue;
                 }
                 Account a = new Account();
@@ -595,7 +607,7 @@ final class AccountStore {
                 w.code = o.optString("code", "");
                 boolean dup = false;
                 for (Withdrawal x : withdrawals) {
-                    if (x.ts == w.ts && x.amount == w.amount && x.phone.equals(w.phone)) {
+                    if (x.ts == w.ts && x.phone.equals(w.phone)) {
                         dup = true;
                         break;
                     }
@@ -609,7 +621,7 @@ final class AccountStore {
         saveGroups();
         save();
         saveWd();
-        return new int[]{na, nw};
+        return new int[]{na, nw, nu};
     }
 
     // ----------------------------------------------------------------- Save/Load

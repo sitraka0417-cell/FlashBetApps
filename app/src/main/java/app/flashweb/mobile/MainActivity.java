@@ -214,8 +214,17 @@ public class MainActivity extends AppCompatActivity {
     private void setupSwipe() {
         swipe.setColorSchemeResources(R.color.accent);
         swipe.setDistanceToTriggerSync(Math.round(100 * getResources().getDisplayMetrics().density));
-        // Tsy mandray tsindry intsony ny SwipeRefreshLayout (mba tsy hanakana ny pejy); ny JS no mahita ny "hisintona hanavao" (Bridge.pull)
-        swipe.setEnabled(false);
+        // Pull-to-refresh: tsy mandray afa-tànana raha tsy nanomboka teo an-tampon'ny efijery ny tsindry,
+        // mba tsy hanakana ny scroll / ny bokotra (paramètres, déconnexion) ao amin'ny pejy.
+        final float topZone = 90 * getResources().getDisplayMetrics().density;
+        webView.setOnTouchListener((v, ev) -> {
+            if (ev.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                touchAtTop = ev.getY() <= topZone;
+            }
+            return false;
+        });
+        swipe.setOnChildScrollUpCallback((parent, child) ->
+                webView.getScrollY() > 0 || innerScrolled || !touchAtTop);
         swipe.setOnRefreshListener(() -> {
             if (loadFailed) {
                 retry();
@@ -937,54 +946,6 @@ public class MainActivity extends AppCompatActivity {
 
     /** Tetezana JS -> Java. Tsy mamerina tenimiafina na oviana na oviana. */
     public final class Bridge {
-        /** Déconnexion terena: esorina ny cookie fidirana (afa-tsy ny Cloudflare) dia averina ny pejy. */
-        @JavascriptInterface
-        public void forceLogout() {
-            runOnUiThread(() -> {
-                try {
-                    CookieManager cmg = CookieManager.getInstance();
-                    String url = BuildConfig.START_URL;
-                    String host = Uri.parse(url).getHost();
-                    String ck = cmg.getCookie(url);
-                    if (ck != null && host != null) {
-                        String exp = "=; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/";
-                        int dot = host.indexOf('.');
-                        String parent = dot > 0 ? host.substring(dot) : host;
-                        for (String part : ck.split(";")) {
-                            String n = part.trim();
-                            int i = n.indexOf('=');
-                            if (i <= 0) continue;
-                            n = n.substring(0, i);
-                            if (n.startsWith("cf_") || n.startsWith("__cf")) continue;
-                            cmg.setCookie(url, n + exp);
-                            cmg.setCookie(url, n + exp + "; Domain=" + host);
-                            cmg.setCookie(url, n + exp + "; Domain=" + parent);
-                        }
-                        cmg.flush();
-                    }
-                    store.setActiveId(null);
-                    store.setActiveVerified(false);
-                    Toast.makeText(MainActivity.this, "Déconnexion terena", Toast.LENGTH_SHORT).show();
-                    webView.loadUrl(url);
-                } catch (Throwable ignored) {
-                }
-            });
-        }
-
-        @JavascriptInterface
-        public void pull() {
-            runOnUiThread(() -> {
-                if (loadFailed) {
-                    retry();
-                } else if (!isOnline()) {
-                    Toast.makeText(MainActivity.this, "Mbola tsy misy internet", Toast.LENGTH_SHORT).show();
-                } else {
-                    Toast.makeText(MainActivity.this, "Manavao...", Toast.LENGTH_SHORT).show();
-                    webView.reload();
-                }
-            });
-        }
-
         @JavascriptInterface
         public void loginFormShown() {
             runOnUiThread(() -> {

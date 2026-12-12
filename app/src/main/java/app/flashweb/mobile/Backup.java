@@ -186,7 +186,7 @@ final class Backup {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(act, 20), dp(act, 8), dp(act, 20), 0);
         TextView info = new TextView(act);
-        info.setText("Apetaho eto ny code avy amin'ny finday hafa, dia ampidiro ny teny miafina.");
+        info.setText("Apetaho eto ny code avy amin'ny finday hafa, dia ampidiro ny teny miafina. Fusionner = mampifandray ny roa (tsy mamafa na manitsaka ny efa ao).");
         info.setTextSize(13);
         box.addView(info);
         final EditText code = field(act, "Code (FBK1:...)", true);
@@ -214,7 +214,7 @@ final class Backup {
         final AlertDialog dlg = new AlertDialog.Builder(act)
                 .setTitle("Import")
                 .setView(box)
-                .setPositiveButton("Ampiana", null)
+                .setPositiveButton("Fusionner", null)
                 .setNeutralButton("Soloina daholo", null)
                 .setNegativeButton("Akatona", null)
                 .create();
@@ -250,7 +250,7 @@ final class Backup {
         try {
             int[] r = store.importJson(json, replace);
             dlg.dismiss();
-            Toast.makeText(act, "Vita: compte vaovao " + r[0] + ", retrait vaovao " + r[1], Toast.LENGTH_LONG).show();
+            Toast.makeText(act, "Vita: compte vaovao " + r[0] + ", compte nohavaozina " + r[2] + ", retrait vaovao " + r[1], Toast.LENGTH_LONG).show();
             if (onDone != null) onDone.run();
         } catch (Throwable e) {
             Toast.makeText(act, "Tsy nahomby ny import: " + e.getClass().getSimpleName(), Toast.LENGTH_LONG).show();
