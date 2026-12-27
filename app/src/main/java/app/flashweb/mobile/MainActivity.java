@@ -4,6 +4,17 @@ import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.DownloadManager;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.webkit.ConsoleMessage;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebStorage;
+import androidx.webkit.WebSettingsCompat;
+import androidx.webkit.WebViewFeature;
+import java.util.ArrayDeque;
+import java.util.Collections;
 import android.content.ActivityNotFoundException;
 import android.content.ContentValues;
 import android.content.Intent;
@@ -104,6 +115,8 @@ public class MainActivity extends AppCompatActivity {
 
     // Compte
     private AccountStore store;
+    private SharedPreferences ui;
+    private final ArrayDeque<String> diag = new ArrayDeque<>();
     private String injectJs = "";
     private String flashBase = "";
     private volatile String currentUrl = null;
@@ -139,6 +152,7 @@ public class MainActivity extends AppCompatActivity {
 
         flashBase = baseHost(Uri.parse(BuildConfig.START_URL).getHost());
         store = new AccountStore(this);
+        ui = getSharedPreferences("ui", MODE_PRIVATE);
         injectJs = loadAsset("fb_inject.js");
 
         webView = findViewById(R.id.webView);
@@ -246,6 +260,16 @@ public class MainActivity extends AppCompatActivity {
             private float downY;
             private float startY;
             private boolean moved;
+            private boolean longDone;
+            private final Runnable longRun = new Runnable() {
+                @Override
+                public void run() {
+                    if (!moved) {
+                        longDone = true;
+                        showTools();
+                    }
+                }
+            };
 
             @Override
             public boolean onTouch(View v, MotionEvent e) {
@@ -254,10 +278,15 @@ public class MainActivity extends AppCompatActivity {
                         downY = e.getRawY();
                         startY = v.getY();
                         moved = false;
+                        longDone = false;
+                        v.postDelayed(longRun, 700);
                         return true;
                     case MotionEvent.ACTION_MOVE: {
                         float dy = e.getRawY() - downY;
-                        if (Math.abs(dy) > slop) moved = true;
+                        if (Math.abs(dy) > slop) {
+                            moved = true;
+                            v.removeCallbacks(longRun);
+                        }
                         if (moved) {
                             ViewGroup parent = (ViewGroup) v.getParent();
                             float max = parent.getHeight() - v.getHeight();
@@ -266,7 +295,11 @@ public class MainActivity extends AppCompatActivity {
                         return true;
                     }
                     case MotionEvent.ACTION_UP:
-                        if (!moved) v.performClick();
+                        v.removeCallbacks(longRun);
+                        if (!moved && !longDone) v.performClick();
+                        return true;
+                    case MotionEvent.ACTION_CANCEL:
+                        v.removeCallbacks(longRun);
                         return true;
                     default:
                         return false;
@@ -294,10 +327,13 @@ public class MainActivity extends AppCompatActivity {
         s.setAllowContentAccess(true);
         s.setGeolocationEnabled(true);
 
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
+            // tsy alefa ny header "X-Requested-With: app.flashweb.mobile" (sasany tranonkala manakana izany)
+            WebSettingsCompat.setRequestedWithHeaderOriginAllowList(s, Collections.<String>emptySet());
+        }
+
         // Fisorohana mba tsy ho "WebView" ny fiheveran'ny tranonkala (Cloudflare, jeux...)
-        String ua = s.getUserAgentString();
-        ua = ua.replace("; wv", "").replaceAll("Version/\\d+\\.\\d+ ", "");
-        s.setUserAgentString(ua);
+        applyUserAgent();
 
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(true);
@@ -309,7 +345,7 @@ public class MainActivity extends AppCompatActivity {
             webView.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         }
         webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        webView.addJavascriptInterface(new Bridge(), "FlashBridge");
+        if (!injectOff()) webView.addJavascriptInterface(new Bridge(), "FlashBridge");
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -340,13 +376,22 @@ public class MainActivity extends AppCompatActivity {
                     errorView.setVisibility(View.GONE);
                     webView.setVisibility(View.VISIBLE);
                 }
-                if (url != null && isFlashUri(Uri.parse(url)) && !injectJs.isEmpty()) {
+                if (url != null && isFlashUri(Uri.parse(url)) && !injectJs.isEmpty() && !injectOff()) {
                     view.evaluateJavascript(injectJs, null);
                 }
             }
 
             @Override
+            public void onReceivedHttpError(WebView view, WebResourceRequest request,
+                                            WebResourceResponse resp) {
+                if (resp.getStatusCode() >= 400) {
+                    addDiag("HTTP " + resp.getStatusCode() + " " + request.getMethod() + " " + request.getUrl());
+                }
+            }
+
+            @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+                addDiag("ERR " + error.getDescription() + " " + request.getUrl());
                 if (request.isForMainFrame()) {
                     loadFailed = true;
                     swipe.setRefreshing(false);
@@ -357,6 +402,15 @@ public class MainActivity extends AppCompatActivity {
         });
 
         webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onConsoleMessage(ConsoleMessage m) {
+                if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR
+                        || m.messageLevel() == ConsoleMessage.MessageLevel.WARNING) {
+                    addDiag("JS " + m.messageLevel() + ": " + m.message() + " @" + m.sourceId() + ":" + m.lineNumber());
+                }
+                return false;
+            }
+
             @Override
             public void onProgressChanged(WebView view, int newProgress) {
                 progress.setProgress(newProgress);
@@ -731,6 +785,136 @@ public class MainActivity extends AppCompatActivity {
                         Toast.makeText(this, "Voatahiry ny compte", Toast.LENGTH_SHORT).show();
                     });
         }
+    }
+
+    // ------------------------------------------------------------ Fitaovana / diagnostic
+
+    private boolean uaDefault() {
+        return ui.getBoolean("ua_default", false);
+    }
+
+    private boolean injectOff() {
+        return ui.getBoolean("inject_off", false);
+    }
+
+    private void applyUserAgent() {
+        WebSettings st = webView.getSettings();
+        st.setUserAgentString(null); // averina ny UA mahazatra
+        if (!uaDefault()) {
+            String ua = st.getUserAgentString();
+            ua = ua.replace("; wv", "").replaceAll("Version/\\d+\\.\\d+ ", "");
+            st.setUserAgentString(ua);
+        }
+    }
+
+    private void addDiag(String line) {
+        synchronized (diag) {
+            diag.addLast(line.length() > 300 ? line.substring(0, 300) : line);
+            while (diag.size() > 60) diag.removeFirst();
+        }
+    }
+
+    private void reloadHard() {
+        loadFailed = false;
+        errorView.setVisibility(View.GONE);
+        webView.setVisibility(View.VISIBLE);
+        webView.loadUrl(BuildConfig.START_URL);
+    }
+
+    /** Tsindrio ela ny tab \uD83D\uDC64 hanokatra ity menio ity (mandeha na dia tsy mivoha aza ny pejy). */
+    private void showTools() {
+        final String[] items = {
+                "\u21BB Averina ny pejy",
+                "\uD83E\uDDF9 Fafana ny cache",
+                "\uD83D\uDDD1 Fafana ny data an'ny site (miala amin'ny site)",
+                "\uD83D\uDC64 User-Agent: " + (uaDefault() ? "mahazatra (WebView)" : "novaina (Chrome)") + " \u2192 ovay",
+                "\uD83E\uDDE9 Injection compte/retrait: " + (injectOff() ? "TSY MANDEHA" : "mandeha") + " \u2192 ovay",
+                "\uD83D\uDCCB Diagnostic (copier)",
+                "\uD83C\uDF10 Sokafy amin'ny navigateur"
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("Fitaovana")
+                .setItems(items, (d, which) -> {
+                    switch (which) {
+                        case 0:
+                            reloadHard();
+                            break;
+                        case 1:
+                            webView.clearCache(true);
+                            Toast.makeText(this, "Voafafa ny cache", Toast.LENGTH_SHORT).show();
+                            reloadHard();
+                            break;
+                        case 2:
+                            webView.clearCache(true);
+                            WebStorage.getInstance().deleteAllData();
+                            CookieManager.getInstance().removeAllCookies(null);
+                            CookieManager.getInstance().flush();
+                            Toast.makeText(this, "Voafafa ny data an'ny site", Toast.LENGTH_SHORT).show();
+                            reloadHard();
+                            break;
+                        case 3:
+                            ui.edit().putBoolean("ua_default", !uaDefault()).apply();
+                            applyUserAgent();
+                            Toast.makeText(this, uaDefault() ? "User-Agent mahazatra" : "User-Agent novaina",
+                                    Toast.LENGTH_SHORT).show();
+                            reloadHard();
+                            break;
+                        case 4:
+                            ui.edit().putBoolean("inject_off", !injectOff()).apply();
+                            if (injectOff()) webView.removeJavascriptInterface("FlashBridge");
+                            else webView.addJavascriptInterface(new Bridge(), "FlashBridge");
+                            Toast.makeText(this, injectOff() ? "Injection: tsy mandeha" : "Injection: mandeha",
+                                    Toast.LENGTH_SHORT).show();
+                            reloadHard();
+                            break;
+                        case 5:
+                            showDiag();
+                            break;
+                        default:
+                            try {
+                                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(BuildConfig.START_URL)));
+                            } catch (Exception ignored) {
+                            }
+                    }
+                })
+                .setNegativeButton("Akatona", null)
+                .show();
+    }
+
+    private void showDiag() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("App ").append(BuildConfig.VERSION_NAME).append(" (").append(BuildConfig.VERSION_CODE).append(")\n");
+        sb.append("Android ").append(Build.VERSION.RELEASE).append(" API ").append(Build.VERSION.SDK_INT).append("\n");
+        if (Build.VERSION.SDK_INT >= 26) {
+            PackageInfo pi = WebView.getCurrentWebViewPackage();
+            if (pi != null) sb.append("WebView ").append(pi.versionName).append("\n");
+        }
+        sb.append("ua_default=").append(uaDefault()).append(" inject_off=").append(injectOff()).append("\n");
+        sb.append("url=").append(webView.getUrl()).append("\n");
+        sb.append("UA=").append(webView.getSettings().getUserAgentString()).append("\n\n");
+        synchronized (diag) {
+            for (String l : diag) sb.append(l).append('\n');
+            if (diag.isEmpty()) sb.append("(tsy misy erreur voarakitra)\n");
+        }
+        final String text = sb.toString();
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(11);
+        tv.setTypeface(android.graphics.Typeface.MONOSPACE);
+        tv.setTextIsSelectable(true);
+        tv.setPadding(40, 20, 40, 20);
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(tv);
+        new AlertDialog.Builder(this)
+                .setTitle("Diagnostic")
+                .setView(sv)
+                .setPositiveButton("Copier", (d, w) -> {
+                    ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    cm.setPrimaryClip(ClipData.newPlainText("FlashBet diagnostic", text));
+                    Toast.makeText(this, "Voakopia", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Akatona", null)
+                .show();
     }
 
     // ------------------------------------------------------------ Clé d'accès
