@@ -5,6 +5,10 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.DownloadManager;
 import android.content.ClipData;
+import android.net.http.SslError;
+import android.webkit.SslErrorHandler;
+import androidx.webkit.ScriptHandler;
+import androidx.webkit.WebViewCompat;
 import android.content.ClipboardManager;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
@@ -116,6 +120,7 @@ public class MainActivity extends AppCompatActivity {
     // Compte
     private AccountStore store;
     private SharedPreferences ui;
+    private ScriptHandler probeHandler;
     private final ArrayDeque<String> diag = new ArrayDeque<>();
     private String injectJs = "";
     private String flashBase = "";
@@ -334,6 +339,9 @@ public class MainActivity extends AppCompatActivity {
 
         // Fisorohana mba tsy ho "WebView" ny fiheveran'ny tranonkala (Cloudflare, jeux...)
         applyUserAgent();
+        applyProbe();
+        addDiag("XRW-allowlist supported=" + WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)
+                + " docstart=" + WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT));
 
         CookieManager cm = CookieManager.getInstance();
         cm.setAcceptCookie(true);
@@ -356,6 +364,7 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 currentUrl = url;
+                addDiag("START " + url);
                 store.setActiveVerified(false); // miandry fanamarinana vaovao rehefa vita ny pejy
                 loadFailed = false;
                 progress.setVisibility(View.VISIBLE);
@@ -369,6 +378,7 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 currentUrl = url;
+                addDiag("DONE " + url);
                 progress.setVisibility(View.GONE);
                 swipe.setRefreshing(false);
                 CookieManager.getInstance().flush();
@@ -379,6 +389,18 @@ public class MainActivity extends AppCompatActivity {
                 if (url != null && isFlashUri(Uri.parse(url)) && !injectJs.isEmpty() && !injectOff()) {
                     view.evaluateJavascript(injectJs, null);
                 }
+            }
+
+            @Override
+            public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
+                String iss = "?", sub = "?";
+                try {
+                    iss = error.getCertificate().getIssuedBy().getCName() + "/" + error.getCertificate().getIssuedBy().getOName();
+                    sub = error.getCertificate().getIssuedTo().getCName();
+                } catch (Exception ignored) {
+                }
+                addDiag("SSL err=" + error.getPrimaryError() + " " + error.getUrl() + " issuer=" + iss + " subject=" + sub);
+                handler.cancel(); // tsy ekena ny certificat tsy azo antoka
             }
 
             @Override
@@ -404,7 +426,9 @@ public class MainActivity extends AppCompatActivity {
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
             public boolean onConsoleMessage(ConsoleMessage m) {
-                if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR
+                if (m.message() != null && m.message().startsWith("FBPROBE ")) {
+                    addDiag(m.message().substring(8));
+                } else if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR
                         || m.messageLevel() == ConsoleMessage.MessageLevel.WARNING) {
                     addDiag("JS " + m.messageLevel() + ": " + m.message() + " @" + m.sourceId() + ":" + m.lineNumber());
                 }
@@ -807,10 +831,28 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private boolean probeOn() {
+        return ui.getBoolean("probe", true);
+    }
+
+    private void applyProbe() {
+        if (probeHandler != null) {
+            probeHandler.remove();
+            probeHandler = null;
+        }
+        if (!probeOn()) return;
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return;
+        String js = loadAsset("fb_probe.js");
+        if (js.isEmpty()) return;
+        Uri u = Uri.parse(BuildConfig.START_URL);
+        probeHandler = WebViewCompat.addDocumentStartJavaScript(webView, js,
+                Collections.singleton(u.getScheme() + "://" + u.getHost()));
+    }
+
     private void addDiag(String line) {
         synchronized (diag) {
             diag.addLast(line.length() > 300 ? line.substring(0, 300) : line);
-            while (diag.size() > 60) diag.removeFirst();
+            while (diag.size() > 150) diag.removeFirst();
         }
     }
 
@@ -829,6 +871,7 @@ public class MainActivity extends AppCompatActivity {
                 "\uD83D\uDDD1 Fafana ny data an'ny site (miala amin'ny site)",
                 "\uD83D\uDC64 User-Agent: " + (uaDefault() ? "mahazatra (WebView)" : "novaina (Chrome)") + " \u2192 ovay",
                 "\uD83E\uDDE9 Injection compte/retrait: " + (injectOff() ? "TSY MANDEHA" : "mandeha") + " \u2192 ovay",
+                "\uD83D\uDD2C Probe (mitady erreur): " + (probeOn() ? "mandeha" : "tsy mandeha") + " \u2192 ovay",
                 "\uD83D\uDCCB Diagnostic (copier)",
                 "\uD83C\uDF10 Sokafy amin'ny navigateur"
         };
@@ -868,6 +911,13 @@ public class MainActivity extends AppCompatActivity {
                             reloadHard();
                             break;
                         case 5:
+                            ui.edit().putBoolean("probe", !probeOn()).apply();
+                            applyProbe();
+                            Toast.makeText(this, probeOn() ? "Probe: mandeha" : "Probe: tsy mandeha",
+                                    Toast.LENGTH_SHORT).show();
+                            reloadHard();
+                            break;
+                        case 6:
                             showDiag();
                             break;
                         default:
@@ -889,7 +939,7 @@ public class MainActivity extends AppCompatActivity {
             PackageInfo pi = WebView.getCurrentWebViewPackage();
             if (pi != null) sb.append("WebView ").append(pi.versionName).append("\n");
         }
-        sb.append("ua_default=").append(uaDefault()).append(" inject_off=").append(injectOff()).append("\n");
+        sb.append("ua_default=").append(uaDefault()).append(" inject_off=").append(injectOff()).append(" probe=").append(probeOn()).append("\n");
         sb.append("url=").append(webView.getUrl()).append("\n");
         sb.append("UA=").append(webView.getSettings().getUserAgentString()).append("\n\n");
         synchronized (diag) {
